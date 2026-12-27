@@ -84,6 +84,7 @@ export const LiveGuardPage: React.FC = () => {
   const activeRef = useRef(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef('');
+  const matchedRuleIdsRef = useRef<Set<string>>(new Set());
   const languageRef = useRef(language);
   useEffect(() => {
     languageRef.current = language;
@@ -93,22 +94,20 @@ export const LiveGuardPage: React.FC = () => {
 
   const evaluateTranscript = (fullText: string) => {
     const found = matchCallGuardTranscript(fullText, languageRef.current);
-    if (found.length > 0) {
-      setMatches((prev) => {
-        const existingIds = new Set(prev.map((m) => m.ruleId));
-        const newlyAdded = found.filter((m) => !existingIds.has(m.ruleId));
-        if (newlyAdded.length > 0) {
-          recordRiskCheck('high_risk');
-          if (!settings.effectsOff && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate([250, 120, 250]);
-            } catch {
-              // Ignore vibration errors
-            }
-          }
-        }
-        return newlyAdded.length > 0 ? [...prev, ...newlyAdded] : prev;
-      });
+    const newlyAdded = found.filter((m) => !matchedRuleIdsRef.current.has(m.ruleId));
+    if (newlyAdded.length === 0) return;
+
+    for (const m of newlyAdded) {
+      matchedRuleIdsRef.current.add(m.ruleId);
+    }
+    setMatches((prev) => [...prev, ...newlyAdded]);
+    recordRiskCheck('high_risk');
+    if (!settings.effectsOff && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([250, 120, 250]);
+      } catch {
+        // Ignore vibration errors
+      }
     }
   };
 
@@ -124,6 +123,7 @@ export const LiveGuardPage: React.FC = () => {
     setInterimText('');
     if (wipeTranscript) {
       transcriptRef.current = '';
+      matchedRuleIdsRef.current.clear();
       setTranscript('');
       setMatches([]);
       setAiAssessment(null);
@@ -506,7 +506,11 @@ export const LiveGuardPage: React.FC = () => {
             <button
               key={item.id}
               type="button"
-              onClick={() => evaluateTranscript(item.phrase)}
+              onClick={() => {
+                const label = language === 'hi' ? item.hi : item.en;
+                setTranscript((prev) => (prev ? `${prev}\n${label}` : label));
+                evaluateTranscript(item.phrase);
+              }}
               className="btn-cyber cyber-subpanel text-left p-4 rounded-2xl hover:border-red-400/65 hover:bg-red-950/20 text-slate-100 font-semibold leading-snug"
             >
               {language === 'hi' ? item.hi : item.en}

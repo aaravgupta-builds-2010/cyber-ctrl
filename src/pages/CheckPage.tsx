@@ -15,7 +15,6 @@ import type {
   CombinedAssessment,
   DecodedQrUpi,
   FiveQuestionsState,
-  GeminiAssessmentResult,
   LinkUpiAnalysis,
 } from '../types/cyber';
 import { useApp } from '../context/AppContext';
@@ -23,9 +22,8 @@ import { useTranslation } from '../i18n';
 import {
   evaluateDeterministicRisk,
   maskSensitiveInfo,
-  maxRiskLevel,
 } from '../utils/riskEngine';
-import { runCombinedTextAnalysis } from '../utils/aiAnalysisClient';
+import { runCombinedImageAnalysis, runCombinedTextAnalysis } from '../utils/aiAnalysisClient';
 import { analyzeLinkOrUpi } from '../utils/linkUpiChecker';
 import {
   decodeQrFromFile,
@@ -232,60 +230,17 @@ export const CheckPage: React.FC = () => {
     setImageAiLoading(true);
     const dataUrl = canvasRef.current.toDataURL('image/jpeg', 0.82);
     const base64 = dataUrl.split(',')[1];
-    const baselineDet = evaluateDeterministicRisk(
-      '',
-      {
-        unexpectedContact: true,
-        urgencyOrFear: false,
-        askedForSecrecy: false,
-        claimedAuthority: false,
-        askedMoneyOrSensitive: false,
-      },
-      language,
-    );
-
     try {
-      const resp = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'image',
-          language,
-          imageBase64: base64,
-          mimeType: 'image/jpeg',
-          consentGranted: true,
-        }),
+      const result = await runCombinedImageAnalysis({
+        imageBase64: base64,
+        mimeType: 'image/jpeg',
+        language,
+        unavailableNote: t.risk.aiUnavailableNote,
       });
-      const data = (await resp.json()) as GeminiAssessmentResult & { message?: string };
-      if (!resp.ok || !data.risk_level) {
-        setImageAssessment({
-          finalRiskLevel: 'be_careful',
-          deterministic: baselineDet,
-          geminiStatus: resp.status === 503 ? 'unavailable' : 'error',
-          geminiError: data.message || t.risk.aiUnavailableNote,
-          maskedPreview: '[Redacted Screenshot]',
-          timestamp: new Date().toISOString(),
-        });
-        return;
+      if (result.geminiStatus === 'success') {
+        recordRiskCheck(result.finalRiskLevel);
       }
-      recordRiskCheck(data.risk_level);
-      setImageAssessment({
-        finalRiskLevel: maxRiskLevel(baselineDet.riskLevel, data.risk_level),
-        deterministic: baselineDet,
-        gemini: data,
-        geminiStatus: 'success',
-        maskedPreview: '[Redacted Screenshot]',
-        timestamp: new Date().toISOString(),
-      });
-    } catch {
-      setImageAssessment({
-        finalRiskLevel: 'be_careful',
-        deterministic: baselineDet,
-        geminiStatus: 'unavailable',
-        geminiError: t.risk.aiUnavailableNote,
-        maskedPreview: '[Redacted Screenshot]',
-        timestamp: new Date().toISOString(),
-      });
+      setImageAssessment(result);
     } finally {
       setImageAiLoading(false);
     }

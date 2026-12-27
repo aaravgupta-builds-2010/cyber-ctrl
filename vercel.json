@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/*.ts": {
+      "maxDuration": 25
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/|icons/|assets/|manifest\\.webmanifest|sw\\.js|workbox-.*\\.js).*)",

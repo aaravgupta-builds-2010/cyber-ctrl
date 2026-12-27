@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildComplaintAnalysisText,
+  runCombinedImageAnalysis,
   runCombinedTextAnalysis,
 } from '../src/utils/aiAnalysisClient';
 import type { ComplaintDraft } from '../src/types/cyber';
@@ -110,5 +111,23 @@ describe('Complaint Kit Transcript Assembly & Gemini AI Integration', () => {
     expect(res.deterministic.riskLevel).toBe('high_risk');
     expect(res.gemini?.risk_level).toBe('no_known_warning_signs');
     expect(res.finalRiskLevel).toBe('high_risk');
+  });
+
+  it('handles 504 timeout and image analysis via shared client without lowering baseline caution', async () => {
+    const imgTimeout = await runCombinedImageAnalysis({
+      imageBase64: 'ZmFrZQ==',
+      mimeType: 'image/jpeg',
+      language: 'en',
+      unavailableNote: 'AI unavailable',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: 'AI_TIMEOUT', message: 'Gemini AI took too long to respond.' }),
+          { status: 504, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+
+    expect(imgTimeout.finalRiskLevel).toBe('be_careful');
+    expect(imgTimeout.geminiStatus).toBe('unavailable');
+    expect(imgTimeout.geminiError).toContain('too long');
   });
 });

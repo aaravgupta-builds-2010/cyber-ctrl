@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const vitePkgDir = path.dirname(require.resolve('vite/package.json'));
 const viteBin = path.join(vitePkgDir, 'bin', 'vite.js');
 const apiScript = path.resolve('scripts/dev-api.mjs');
+const isPreview = process.argv.includes('--preview');
 
 const children = [];
 let shuttingDown = false;
@@ -28,7 +29,8 @@ const apiProc = spawn(
 );
 children.push(apiProc);
 
-const viteProc = spawn(process.execPath, [viteBin], { stdio: 'inherit' });
+const viteArgs = isPreview ? [viteBin, 'preview', '--port', '4173', '--strictPort'] : [viteBin];
+const viteProc = spawn(process.execPath, viteArgs, { stdio: 'inherit' });
 children.push(viteProc);
 
 for (const child of children) {

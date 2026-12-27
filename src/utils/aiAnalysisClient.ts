@@ -12,7 +12,7 @@ import {
 } from './riskEngine';
 
 const BACKEND_MAX_TEXT_CHARS = 3500;
-const FRONTEND_TIMEOUT_MS = 20_000;
+const FRONTEND_TIMEOUT_MS = 22_000;
 
 export const EMPTY_FIVE_QUESTIONS: FiveQuestionsState = {
   unexpectedContact: false,
@@ -75,6 +75,69 @@ function isValidGeminiPayload(data: unknown): data is GeminiAssessmentResult {
   );
 }
 
+async function callAnalyzeEndpoint(
+  payload: Record<string, unknown>,
+  language: Language,
+  unavailableNote: string,
+  fetchImpl: typeof fetch,
+): Promise<
+  | { ok: true; data: GeminiAssessmentResult }
+  | { ok: false; statusKind: 'unavailable' | 'error'; message: string }
+> {
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), FRONTEND_TIMEOUT_MS);
+
+  try {
+    const resp = await fetchImpl('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const rawBody = await resp.text();
+    let parsed: unknown = null;
+    if (rawBody.trim()) {
+      try {
+        parsed = JSON.parse(rawBody);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!resp.ok || !isValidGeminiPayload(parsed)) {
+      const serverMsg =
+        parsed &&
+        typeof parsed === 'object' &&
+        'message' in parsed &&
+        typeof (parsed as { message?: unknown }).message === 'string'
+          ? (parsed as { message: string }).message
+          : unavailableNote;
+
+      return {
+        ok: false,
+        statusKind: resp.status === 503 || resp.status === 504 ? 'unavailable' : 'error',
+        message: serverMsg,
+      };
+    }
+
+    return { ok: true, data: parsed };
+  } catch (err: unknown) {
+    const aborted = err instanceof Error && err.name === 'AbortError';
+    const timeoutMsg =
+      language === 'hi'
+        ? 'Gemini AI अनुरोध का समय समाप्त हो गया। स्थानीय नियम-आधारित सुरक्षा सक्रिय है।'
+        : 'Gemini AI request timed out. Deterministic local safety checks remain active.';
+    return {
+      ok: false,
+      statusKind: 'unavailable',
+      message: aborted ? timeoutMsg : unavailableNote,
+    };
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+  }
+}
+
 export interface CombinedAnalysisOptions {
   rawText: string;
   language: Language;
@@ -114,76 +177,95 @@ export async function runCombinedTextAnalysis({
     };
   }
 
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => controller.abort(), FRONTEND_TIMEOUT_MS);
+  const res = await callAnalyzeEndpoint(
+    {
+      mode: 'text',
+      language,
+      text: masked,
+      consentGranted: true,
+    },
+    language,
+    unavailableNote,
+    fetchImpl,
+  );
 
-  try {
-    const resp = await fetchImpl('/api/analyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: 'text',
-        language,
-        text: masked,
-        consentGranted: true,
-      }),
-      signal: controller.signal,
-    });
-
-    const rawBody = await resp.text();
-    let parsed: unknown = null;
-    if (rawBody.trim()) {
-      try {
-        parsed = JSON.parse(rawBody);
-      } catch {
-        parsed = null;
-      }
-    }
-
-    if (!resp.ok || !isValidGeminiPayload(parsed)) {
-      const serverMsg =
-        parsed &&
-        typeof parsed === 'object' &&
-        'message' in parsed &&
-        typeof (parsed as { message?: unknown }).message === 'string'
-          ? (parsed as { message: string }).message
-          : unavailableNote;
-
-      return {
-        finalRiskLevel: det.riskLevel,
-        deterministic: det,
-        geminiStatus: resp.status === 503 ? 'unavailable' : 'error',
-        geminiError: serverMsg,
-        maskedPreview: masked,
-        timestamp,
-      };
-    }
-
-    // Highest detected risk ALWAYS wins: AI can never downgrade deterministic warnings
-    const finalRiskLevel = maxRiskLevel(det.riskLevel, parsed.risk_level);
-    return {
-      finalRiskLevel,
-      deterministic: det,
-      gemini: parsed,
-      geminiStatus: 'success',
-      maskedPreview: masked,
-      timestamp,
-    };
-  } catch (err: unknown) {
-    const aborted = err instanceof Error && err.name === 'AbortError';
-    const timeoutMsg =
-      language === 'hi'
-        ? 'Gemini AI अनुरोध का समय समाप्त हो गया। स्थानीय नियम-आधारित सुरक्षा सक्रिय है।'
-        : 'Gemini AI request timed out. Deterministic local safety checks remain active.';
+  if (!res.ok) {
     return {
       finalRiskLevel: det.riskLevel,
       deterministic: det,
-      geminiStatus: 'unavailable',
-      geminiError: aborted ? timeoutMsg : unavailableNote,
+      geminiStatus: res.statusKind,
+      geminiError: res.message,
       maskedPreview: masked,
       timestamp,
     };
-  } finally {
-    globalThis.clearTimeout(timeoutId);
   }
+
+  // Highest detected risk ALWAYS wins: AI can never downgrade deterministic warnings
+  return {
+    finalRiskLevel: maxRiskLevel(det.riskLevel, res.data.risk_level),
+    deterministic: det,
+    gemini: res.data,
+    geminiStatus: 'success',
+    maskedPreview: masked,
+    timestamp,
+  };
+}
+
+export interface CombinedImageAnalysisOptions {
+  imageBase64: string;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  language: Language;
+  unavailableNote: string;
+  fetchImpl?: typeof fetch;
+}
+
+export async function runCombinedImageAnalysis({
+  imageBase64,
+  mimeType,
+  language,
+  unavailableNote,
+  fetchImpl = fetch,
+}: CombinedImageAnalysisOptions): Promise<CombinedAssessment> {
+  const baselineDet = evaluateDeterministicRisk(
+    '',
+    {
+      ...EMPTY_FIVE_QUESTIONS,
+      unexpectedContact: true,
+    },
+    language,
+  );
+  const timestamp = new Date().toISOString();
+
+  const res = await callAnalyzeEndpoint(
+    {
+      mode: 'image',
+      language,
+      imageBase64,
+      mimeType,
+      consentGranted: true,
+    },
+    language,
+    unavailableNote,
+    fetchImpl,
+  );
+
+  if (!res.ok) {
+    return {
+      finalRiskLevel: baselineDet.riskLevel,
+      deterministic: baselineDet,
+      geminiStatus: res.statusKind,
+      geminiError: res.message,
+      maskedPreview: '[Redacted Screenshot]',
+      timestamp,
+    };
+  }
+
+  return {
+    finalRiskLevel: maxRiskLevel(baselineDet.riskLevel, res.data.risk_level),
+    deterministic: baselineDet,
+    gemini: res.data,
+    geminiStatus: 'success',
+    maskedPreview: '[Redacted Screenshot]',
+    timestamp,
+  };
 }
