@@ -1,0 +1,153 @@
+import type {
+  AppSettings,
+  ComplaintDraft,
+  DrillProgress,
+  ProtectionStats,
+  RiskLevel,
+  SafeWordConfig,
+  TrustedContact,
+} from '../types/cyber';
+
+export const STORAGE_KEYS = {
+  CONTACTS: 'cyber_ctrl_contacts',
+  SAFE_WORD: 'cyber_ctrl_safeword',
+  DRILL: 'cyber_ctrl_drill',
+  COMPLAINT: 'cyber_ctrl_complaint',
+  STATS: 'cyber_ctrl_stats',
+  SETTINGS: 'cyber_ctrl_settings',
+} as const;
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  language: 'en',
+  voiceLanguage: 'en-IN',
+  seniorMode: false,
+  effectsOff: false,
+};
+
+export const DEFAULT_STATS: ProtectionStats = {
+  totalChecks: 0,
+  highRiskCount: 0,
+  beCarefulCount: 0,
+  noWarningSignsCount: 0,
+  lastCheckAt: null,
+};
+
+export const DEFAULT_DRILL_PROGRESS: DrillProgress = {
+  completedIds: [],
+  totalPoints: 0,
+  badges: [],
+  answers: {},
+};
+
+export const DEFAULT_COMPLAINT: ComplaintDraft = {
+  incidentDateTime: '',
+  amountInvolved: '',
+  transactionId: '',
+  suspectHandleOrPhone: '',
+  description: '',
+  evidenceNotes: '',
+  timeline: [],
+  updatedAt: '',
+};
+
+function safeReadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWriteJson<T>(key: string, value: T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode failures gracefully
+  }
+}
+
+export function loadContacts(): TrustedContact[] {
+  return safeReadJson<TrustedContact[]>(STORAGE_KEYS.CONTACTS, []);
+}
+
+export function saveContacts(contacts: TrustedContact[]): void {
+  safeWriteJson(STORAGE_KEYS.CONTACTS, contacts);
+}
+
+export function loadSafeWord(): SafeWordConfig | null {
+  return safeReadJson<SafeWordConfig | null>(STORAGE_KEYS.SAFE_WORD, null);
+}
+
+export function saveSafeWord(config: SafeWordConfig | null): void {
+  if (!config) {
+    window.localStorage.removeItem(STORAGE_KEYS.SAFE_WORD);
+    return;
+  }
+  safeWriteJson(STORAGE_KEYS.SAFE_WORD, config);
+}
+
+export function loadDrillProgress(): DrillProgress {
+  return safeReadJson<DrillProgress>(STORAGE_KEYS.DRILL, DEFAULT_DRILL_PROGRESS);
+}
+
+export function saveDrillProgress(progress: DrillProgress): void {
+  safeWriteJson(STORAGE_KEYS.DRILL, progress);
+}
+
+export function loadComplaintDraft(): ComplaintDraft {
+  return safeReadJson<ComplaintDraft>(STORAGE_KEYS.COMPLAINT, DEFAULT_COMPLAINT);
+}
+
+export function saveComplaintDraft(draft: ComplaintDraft): void {
+  safeWriteJson(STORAGE_KEYS.COMPLAINT, draft);
+}
+
+export function loadStats(): ProtectionStats {
+  return safeReadJson<ProtectionStats>(STORAGE_KEYS.STATS, DEFAULT_STATS);
+}
+
+export function recordCheckInStats(riskLevel: RiskLevel): ProtectionStats {
+  const current = loadStats();
+  const next: ProtectionStats = {
+    totalChecks: current.totalChecks + 1,
+    highRiskCount: current.highRiskCount + (riskLevel === 'high_risk' ? 1 : 0),
+    beCarefulCount: current.beCarefulCount + (riskLevel === 'be_careful' ? 1 : 0),
+    noWarningSignsCount:
+      current.noWarningSignsCount + (riskLevel === 'no_known_warning_signs' ? 1 : 0),
+    lastCheckAt: new Date().toISOString(),
+  };
+  safeWriteJson(STORAGE_KEYS.STATS, next);
+  return next;
+}
+
+export function loadSettings(): AppSettings {
+  return safeReadJson<AppSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+}
+
+export function saveSettings(settings: AppSettings): void {
+  safeWriteJson(STORAGE_KEYS.SETTINGS, settings);
+}
+
+/**
+ * Deletes all Cyber CTRL persistent records from localStorage/sessionStorage.
+ */
+export async function deleteAllAppData(): Promise<void> {
+  try {
+    for (const key of Object.values(STORAGE_KEYS)) {
+      window.localStorage.removeItem(key);
+    }
+    window.sessionStorage.clear();
+    if ('caches' in window) {
+      const cacheNames = await window.caches.keys();
+      await Promise.all(
+        cacheNames
+          .filter((name) => name.includes('cyber-ctrl'))
+          .map((name) => window.caches.delete(name)),
+      );
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+}

@@ -1,0 +1,528 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --cyber-bg: #040814;
+    --cyber-bg-deep: #02050e;
+    --cyber-surface: rgba(11, 20, 42, 0.76);
+    --cyber-border: rgba(56, 189, 248, 0.24);
+    --cyber-cyan: #22d3ee;
+    --cyber-sky: #38bdf8;
+    --cyber-red: #ef4444;
+    --cyber-blue: #3b82f6;
+    --cyber-amber: #f59e0b;
+  }
+
+  html {
+    font-size: 16px;
+    background-color: #040814;
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 1.0625rem; /* 17px crisp accessible baseline */
+    line-height: 1.6;
+    letter-spacing: -0.005em;
+    background-color: #040814;
+    color: #f1f5f9;
+    overflow-x: hidden;
+  }
+
+  /* Ensure minimum 48px interactive touch targets */
+  button,
+  [role="button"],
+  a.btn-touch {
+    min-height: 48px;
+  }
+}
+
+/* Senior-Friendly Mode Overrides */
+html.senior-mode body {
+  font-size: 1.25rem; /* 20px+ */
+  line-height: 1.65;
+}
+
+html.senior-mode button,
+html.senior-mode [role="button"],
+html.senior-mode a.btn-touch,
+html.senior-mode input,
+html.senior-mode select,
+html.senior-mode textarea {
+  min-height: 56px;
+  font-size: 1.15rem;
+}
+
+/* Deep Midnight Navy Background & Precision Grid */
+.cyber-grid-bg {
+  background-color: #040814;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(14, 116, 144, 0.16), transparent 65%),
+    radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.08), transparent 44%),
+    radial-gradient(circle at 84% 78%, rgba(37, 99, 235, 0.1), transparent 46%),
+    linear-gradient(to right, rgba(56, 189, 248, 0.038) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.038) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+
+html.senior-mode .cyber-grid-bg,
+html.effects-off .cyber-grid-bg {
+  background-image: none;
+  background-color: #040814;
+}
+
+/* Subtle Atmospheric Police-Siren Light Reflections (Ultra-smooth, non-strobing) */
+@keyframes sirenSweepRed {
+  0% {
+    transform: translate3d(-14%, -8%, 0) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translate3d(26%, 10%, 0) scale(1.12);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-6%, 22%, 0) scale(0.96);
+    opacity: 0.38;
+  }
+}
+
+@keyframes sirenSweepBlue {
+  0% {
+    transform: translate3d(16%, 12%, 0) scale(1.04);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translate3d(-24%, -8%, 0) scale(1.14);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(8%, -18%, 0) scale(0.98);
+    opacity: 0.45;
+  }
+}
+
+@keyframes sirenBeamSweep {
+  0% {
+    transform: translateX(-25%) rotate(-12deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(25%) rotate(10deg);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(-25%) rotate(-12deg);
+    opacity: 0.25;
+  }
+}
+
+.siren-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.siren-lobe-red {
+  position: absolute;
+  top: -18%;
+  left: -12%;
+  width: 62vw;
+  height: 58vh;
+  min-width: 340px;
+  min-height: 340px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at center,
+    rgba(239, 68, 68, 0.14) 0%,
+    rgba(220, 38, 38, 0.06) 38%,
+    transparent 72%
+  );
+  filter: blur(56px);
+  animation: sirenSweepRed 16s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.siren-lobe-blue {
+  position: absolute;
+  top: -10%;
+  right: -14%;
+  width: 64vw;
+  height: 60vh;
+  min-width: 340px;
+  min-height: 340px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at center,
+    rgba(59, 130, 246, 0.18) 0%,
+    rgba(34, 211, 238, 0.08) 40%,
+    transparent 74%
+  );
+  filter: blur(60px);
+  animation: sirenSweepBlue 18s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.siren-horizon-wash {
+  position: absolute;
+  top: -24%;
+  left: -20%;
+  right: -20%;
+  height: 48vh;
+  background: linear-gradient(
+    90deg,
+    transparent 5%,
+    rgba(239, 68, 68, 0.06) 30%,
+    rgba(56, 189, 248, 0.07) 55%,
+    rgba(59, 130, 246, 0.08) 75%,
+    transparent 95%
+  );
+  filter: blur(48px);
+  animation: sirenBeamSweep 22s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+html.effects-off .siren-backdrop,
+html.senior-mode .siren-backdrop {
+  display: none;
+}
+
+/* Modern Glassmorphism Cards */
+.cyber-glass {
+  background: linear-gradient(155deg, rgba(13, 23, 48, 0.8) 0%, rgba(7, 13, 30, 0.9) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow:
+    0 18px 42px -18px rgba(2, 6, 23, 0.9),
+    0 0 28px -10px rgba(34, 211, 238, 0.15),
+    inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  backdrop-filter: blur(16px) saturate(135%);
+}
+
+.cyber-glass-interactive {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    background-color 200ms ease;
+}
+
+.cyber-glass-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow:
+    0 22px 46px -16px rgba(2, 6, 23, 0.95),
+    0 0 34px -8px rgba(34, 211, 238, 0.26),
+    inset 0 1px 0 rgba(186, 230, 253, 0.2);
+}
+
+.cyber-glass-interactive:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.cyber-subpanel {
+  background: rgba(5, 11, 26, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.05);
+}
+
+html.effects-off .cyber-glass {
+  backdrop-filter: none;
+  box-shadow: none;
+  background: #0b1428;
+  border-color: rgba(56, 189, 248, 0.34);
+}
+
+html.effects-off .cyber-glass-interactive:hover,
+html.effects-off .cyber-glass-interactive:active {
+  transform: none;
+  box-shadow: none;
+}
+
+html.effects-off .cyber-subpanel {
+  background: #070e1f;
+  box-shadow: none;
+}
+
+/* Form Inputs & Selects */
+.cyber-input {
+  background: rgba(4, 9, 22, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  color: #f8fafc;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.cyber-input::placeholder {
+  color: #64748b;
+}
+
+.cyber-input:hover {
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.cyber-input:focus {
+  outline: none;
+  border-color: rgba(34, 211, 238, 0.75);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+}
+
+html.effects-off .cyber-input {
+  background: #060b18;
+  box-shadow: none;
+}
+
+/* Premium Tactile Buttons */
+.btn-cyber {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    filter 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease;
+}
+
+.btn-cyber:hover {
+  transform: translateY(-1px);
+}
+
+.btn-cyber:active {
+  transform: translateY(1px) scale(0.982);
+}
+
+.btn-cyber:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.btn-cyber-primary {
+  background: linear-gradient(135deg, #67e8f9 0%, #22d3ee 48%, #38bdf8 100%);
+  color: #020617;
+  border: 1px solid rgba(165, 243, 252, 0.7);
+  box-shadow:
+    0 10px 26px -8px rgba(34, 211, 238, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.btn-cyber-primary:hover {
+  filter: brightness(1.06);
+  box-shadow:
+    0 14px 30px -8px rgba(34, 211, 238, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.btn-cyber-secondary {
+  background: linear-gradient(180deg, rgba(20, 35, 68, 0.88) 0%, rgba(10, 19, 41, 0.94) 100%);
+  color: #e0f2fe;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow:
+    0 8px 20px -10px rgba(2, 6, 23, 0.85),
+    inset 0 1px 0 rgba(186, 230, 253, 0.14);
+}
+
+.btn-cyber-secondary:hover {
+  border-color: rgba(34, 211, 238, 0.65);
+  box-shadow:
+    0 10px 24px -10px rgba(34, 211, 238, 0.25),
+    inset 0 1px 0 rgba(186, 230, 253, 0.22);
+}
+
+.btn-cyber-blue {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff;
+  border: 1px solid rgba(147, 197, 253, 0.45);
+  box-shadow:
+    0 10px 24px -10px rgba(59, 130, 246, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.btn-cyber-blue:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 12px 28px -8px rgba(59, 130, 246, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.btn-cyber-emerald {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  border: 1px solid rgba(110, 231, 183, 0.42);
+  box-shadow:
+    0 10px 24px -10px rgba(16, 185, 129, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.btn-cyber-emerald:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 12px 28px -8px rgba(16, 185, 129, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.btn-cyber-danger {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  border: 1px solid rgba(252, 165, 165, 0.48);
+  box-shadow:
+    0 10px 26px -10px rgba(239, 68, 68, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.btn-cyber-danger:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 12px 30px -8px rgba(239, 68, 68, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+/* Prominent Emergency Panic Button */
+@keyframes panicGlow {
+  0%, 100% {
+    box-shadow:
+      0 10px 30px -6px rgba(239, 68, 68, 0.58),
+      0 0 0 1px rgba(252, 165, 165, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 12px 34px -6px rgba(59, 130, 246, 0.55),
+      0 0 0 2px rgba(147, 197, 253, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+}
+
+.btn-panic {
+  background: linear-gradient(135deg, #dc2626 0%, #ef4444 46%, #2563eb 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(254, 202, 202, 0.65);
+  animation: panicGlow 2.8s ease-in-out infinite;
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 180ms ease;
+}
+
+.btn-panic:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.btn-panic:active {
+  transform: translateY(1px) scale(0.975);
+}
+
+html.effects-off .btn-cyber,
+html.effects-off .btn-panic {
+  animation: none;
+  box-shadow: none;
+}
+
+html.effects-off .btn-cyber:hover,
+html.effects-off .btn-cyber:active,
+html.effects-off .btn-panic:hover,
+html.effects-off .btn-panic:active {
+  transform: none;
+  filter: none;
+}
+
+/* Tactile 3D CTRL Keycap (Brand Signature Preserved & Refined) */
+.ctrl-keycap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.22rem 0.72rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ecfeff;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, transparent 45%),
+    linear-gradient(180deg, #1a2d50 0%, #0d1831 65%, #091225 100%);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  border-radius: 0.55rem;
+  box-shadow:
+    0 5px 0 #082840,
+    0 6px 0 rgba(34, 211, 238, 0.26),
+    0 12px 24px -6px rgba(34, 211, 238, 0.34),
+    inset 0 1px 0 rgba(224, 242, 254, 0.32),
+    inset 0 -2px 4px rgba(2, 6, 23, 0.45);
+  transform: translateY(0);
+  transition:
+    transform 95ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 95ms ease,
+    border-color 160ms ease;
+  user-select: none;
+}
+
+.ctrl-keycap:hover {
+  border-color: rgba(103, 232, 249, 0.92);
+  box-shadow:
+    0 5px 0 #082840,
+    0 6px 0 rgba(34, 211, 238, 0.36),
+    0 14px 28px -6px rgba(34, 211, 238, 0.48),
+    inset 0 1px 0 rgba(224, 242, 254, 0.42),
+    inset 0 -2px 4px rgba(2, 6, 23, 0.45);
+}
+
+.ctrl-keycap:active,
+.ctrl-keycap.is-pressed {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 #082840,
+    0 2px 6px rgba(34, 211, 238, 0.24),
+    inset 0 2px 4px rgba(2, 6, 23, 0.55);
+}
+
+html.effects-off .ctrl-keycap {
+  box-shadow: 0 4px 0 #082840;
+  transition: none;
+}
+
+/* Emergency Red-Blue Lighting (<= 1.25Hz, safe under 3Hz limit) */
+@keyframes emergencyPulse {
+  0%, 100% {
+    box-shadow: 0 0 32px rgba(239, 68, 68, 0.42), inset 0 0 24px rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(59, 130, 246, 0.42), inset 0 0 24px rgba(59, 130, 246, 0.14);
+    border-color: rgba(59, 130, 246, 0.85);
+  }
+}
+
+.emergency-lighting {
+  animation: emergencyPulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .siren-lobe-red,
+  .siren-lobe-blue,
+  .siren-horizon-wash {
+    animation: none;
+  }
+  .btn-panic {
+    animation: none;
+  }
+  .emergency-lighting {
+    animation: none;
+    border-color: rgba(239, 68, 68, 0.9);
+    box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html.effects-off .emergency-lighting {
+  animation: none;
+  border-color: rgba(239, 68, 68, 0.95);
+  box-shadow: none;
+}
+
+/* Focus rings for high accessibility */
+:focus-visible {
+  outline: 3px solid #22d3ee;
+  outline-offset: 2px;
+}
