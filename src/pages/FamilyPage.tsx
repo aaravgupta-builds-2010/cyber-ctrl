@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users,
   Phone,
@@ -10,6 +10,7 @@ import {
   EyeOff,
   ArrowRightCircle,
   ShieldAlert,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n';
@@ -20,7 +21,16 @@ import {
 } from '../utils/whatsapp';
 
 export const FamilyPage: React.FC = () => {
-  const { contacts, addContact, removeContact, safeWord, setSafeWordConfig } = useApp();
+  const {
+    contacts,
+    addContact,
+    removeContact,
+    safeWord,
+    safeWordLocked,
+    lockedSafeWordQuestion,
+    unlockSafeWord,
+    setSafeWordConfig,
+  } = useApp();
   const { t, language } = useTranslation();
 
   // Contacts form state
@@ -28,6 +38,7 @@ export const FamilyPage: React.FC = () => {
   const [relation, setRelation] = useState('');
   const [phone, setPhone] = useState('+91');
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [contactSaving, setContactSaving] = useState(false);
   const [alertNote, setAlertNote] = useState('');
   const [nextContactIdx, setNextContactIdx] = useState(0);
 
@@ -36,39 +47,91 @@ export const FamilyPage: React.FC = () => {
   const [secretInput, setSecretInput] = useState(safeWord?.secretWord ?? '');
   const [revealWord, setRevealWord] = useState(false);
   const [safeSavedMsg, setSafeSavedMsg] = useState(false);
+  const [safeWordSaving, setSafeWordSaving] = useState(false);
+  const [safeWordError, setSafeWordError] = useState<string | null>(null);
+
+  // Unlock prompt state (only shown if IndexedDB key was cleared on this browser)
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setQuestion(safeWord?.question ?? lockedSafeWordQuestion ?? '');
+    setSecretInput(safeWord?.secretWord ?? '');
+  }, [safeWord, lockedSafeWordQuestion]);
 
   const extraSecrets = safeWord?.secretWord ? [safeWord.secretWord] : [];
 
-  const handleAddContact = (e: React.FormEvent) => {
+  const handleAddContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || contactSaving) return;
     const validation = validatePhoneWithCountryCode(phone, language);
     if (!validation.valid) {
       setPhoneError(validation.error ?? 'Invalid phone number');
       return;
     }
     setPhoneError(null);
-    addContact({
-      name: name.trim(),
-      relation: relation.trim() || (language === 'hi' ? 'परिवार' : 'Family'),
-      phone: validation.normalized,
-    });
-    setName('');
-    setRelation('');
-    setPhone('+91');
+    setContactSaving(true);
+    try {
+      await addContact({
+        name: name.trim(),
+        relation: relation.trim() || (language === 'hi' ? 'परिवार' : 'Family'),
+        phone: validation.normalized,
+      });
+      setName('');
+      setRelation('');
+      setPhone('+91');
+    } catch (err: unknown) {
+      setPhoneError(err instanceof Error ? err.message : 'Failed to save contact');
+    } finally {
+      setContactSaving(false);
+    }
   };
 
-  const handleSaveSafeWord = (e: React.FormEvent) => {
+  const handleUnlockSafeWord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!question.trim() || !secretInput.trim()) return;
-    setSafeWordConfig({
-      question: question.trim(),
-      secretWord: secretInput.trim(),
-      updatedAt: new Date().toISOString(),
-    });
-    setRevealWord(false);
-    setSafeSavedMsg(true);
-    window.setTimeout(() => setSafeSavedMsg(false), 2500);
+    if (!unlockPassword || unlocking) return;
+    setUnlockError(null);
+    setUnlocking(true);
+    try {
+      const ok = await unlockSafeWord(unlockPassword);
+      if (!ok) {
+        setUnlockError(t.family.unlockWrongPassword);
+      } else {
+        setUnlockPassword('');
+      }
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleSaveSafeWord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!question.trim() || !secretInput.trim() || safeWordSaving) return;
+    setSafeWordError(null);
+    setSafeWordSaving(true);
+    try {
+      const ok = await setSafeWordConfig(
+        {
+          question: question.trim(),
+          secretWord: secretInput.trim(),
+          updatedAt: new Date().toISOString(),
+        },
+        unlockPassword || undefined,
+      );
+      if (!ok) {
+        setSafeWordError(t.family.unlockDesc);
+        return;
+      }
+      setRevealWord(false);
+      setUnlockPassword('');
+      setSafeSavedMsg(true);
+      window.setTimeout(() => setSafeSavedMsg(false), 2500);
+    } catch (err: unknown) {
+      setSafeWordError(err instanceof Error ? err.message : 'Failed to save Safe Word');
+    } finally {
+      setSafeWordSaving(false);
+    }
   };
 
   const activeContact = contacts.length > 0 ? contacts[nextContactIdx % contacts.length] : null;
@@ -125,6 +188,7 @@ export const FamilyPage: React.FC = () => {
           <div className="sm:col-span-3">
             <button
               type="submit"
+              disabled={contactSaving}
               className="btn-cyber btn-cyber-primary inline-flex items-center gap-2 px-5 py-3 rounded-xl font-black"
             >
               <UserPlus className="w-5 h-5" />
@@ -220,7 +284,7 @@ export const FamilyPage: React.FC = () => {
                   </a>
                   <button
                     type="button"
-                    onClick={() => removeContact(c.id)}
+                    onClick={() => void removeContact(c.id)}
                     aria-label={`${t.common.delete} ${c.name}`}
                     className="btn-cyber p-2.5 rounded-xl bg-red-950/35 border border-red-400/30 text-red-300 hover:bg-red-950/60 hover:border-red-400/60"
                   >
@@ -248,6 +312,36 @@ export const FamilyPage: React.FC = () => {
           <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5 text-cyan-300" />
           <span>{t.family.safeWordWarning}</span>
         </div>
+
+        {safeWordLocked && (
+          <form
+            onSubmit={handleUnlockSafeWord}
+            className="rounded-2xl bg-amber-950/45 border border-amber-400/50 p-4 space-y-3"
+          >
+            <div className="flex items-center gap-2 text-amber-200 font-bold">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>{t.family.unlockTitle}</span>
+            </div>
+            <p className="text-sm text-slate-200 leading-relaxed">{t.family.unlockDesc}</p>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="password"
+                value={unlockPassword}
+                onChange={(e) => setUnlockPassword(e.target.value)}
+                placeholder={t.family.unlockPasswordPlaceholder}
+                className="cyber-input flex-1 rounded-xl px-3.5 py-2.5"
+              />
+              <button
+                type="submit"
+                disabled={unlocking || !unlockPassword}
+                className="btn-cyber btn-cyber-primary px-4 py-2.5 rounded-xl font-bold"
+              >
+                {unlocking ? t.family.unlockingBtn : t.family.unlockBtn}
+              </button>
+            </div>
+            {unlockError && <p className="text-sm text-red-300 font-semibold">{unlockError}</p>}
+          </form>
+        )}
 
         <form onSubmit={handleSaveSafeWord} className="space-y-3.5">
           <div>
@@ -280,9 +374,14 @@ export const FamilyPage: React.FC = () => {
             />
           </div>
 
+          {safeWordError && (
+            <p className="text-sm text-red-400 font-semibold">{safeWordError}</p>
+          )}
+
           <div className="flex flex-wrap gap-3 pt-1">
             <button
               type="submit"
+              disabled={safeWordSaving}
               className="btn-cyber btn-cyber-primary px-5 py-3 rounded-xl font-black"
             >
               {t.family.saveSafeWord}

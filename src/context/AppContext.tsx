@@ -1,4 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type {
   AppSettings,
   CheckSubTab,
@@ -10,26 +17,35 @@ import type {
   RiskLevel,
   SafeWordConfig,
   TrustedContact,
+  UserProfile,
 } from '../types/cyber';
 import {
   DEFAULT_COMPLAINT,
   DEFAULT_DRILL_PROGRESS,
   DEFAULT_SETTINGS,
   DEFAULT_STATS,
+  clearLocalUserDataKeys,
   deleteAllAppData,
-  loadComplaintDraft,
-  loadContacts,
-  loadDrillProgress,
-  loadSafeWord,
   loadSettings,
-  loadStats,
-  recordCheckInStats,
-  saveComplaintDraft,
-  saveContacts,
-  saveDrillProgress,
-  saveSafeWord,
   saveSettings,
 } from '../utils/storage';
+import {
+  type DbSafeWordRow,
+  deleteAllCloudUserData,
+  deleteCloudContact,
+  deleteCloudSafeWord,
+  deriveAndCacheUserKek,
+  insertCloudContact,
+  loadAllUserCloudData,
+  saveCloudComplaintDraft,
+  saveCloudDrillProgress,
+  saveCloudPreferences,
+  saveCloudProtectionStats,
+  saveCloudSafeWord,
+  unlockSafeWordWithPassword,
+} from '../utils/supabaseData';
+import { loadKekFromDevice } from '../utils/safeWordCrypto';
+import { useAuth } from './AuthContext';
 
 interface AppContextValue {
   activeTab: MainTab;
@@ -44,13 +60,19 @@ interface AppContextValue {
   setPanicOpen: (open: boolean) => void;
   panicInitialPaidMode: boolean;
   openPanic: (paidMode?: boolean) => void;
+  cloudLoading: boolean;
+  cloudError: string | null;
+  profile: UserProfile | null;
   settings: AppSettings;
   updateSettings: (partial: Partial<AppSettings>) => void;
   contacts: TrustedContact[];
-  addContact: (contact: Omit<TrustedContact, 'id'>) => void;
-  removeContact: (id: string) => void;
+  addContact: (contact: Omit<TrustedContact, 'id'>) => Promise<void>;
+  removeContact: (id: string) => Promise<void>;
   safeWord: SafeWordConfig | null;
-  setSafeWordConfig: (cfg: SafeWordConfig | null) => void;
+  safeWordLocked: boolean;
+  lockedSafeWordQuestion: string | null;
+  unlockSafeWord: (password: string) => Promise<boolean>;
+  setSafeWordConfig: (cfg: SafeWordConfig | null, unlockPassword?: string) => Promise<boolean>;
   drillProgress: DrillProgress;
   recordDrillAnswer: (scenarioId: string, selectedIndex: number, isCorrect: boolean, points: number) => void;
   complaintDraft: ComplaintDraft;
@@ -64,6 +86,8 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [checkSubTab, setCheckSubTab] = useState<CheckSubTab>('message');
   const [moreSubView, setMoreSubView] = useState<MoreSubView>('menu');
@@ -71,12 +95,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [panicOpen, setPanicOpen] = useState(false);
   const [panicInitialPaidMode, setPanicInitialPaidMode] = useState(false);
 
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
-  const [contacts, setContacts] = useState<TrustedContact[]>(() => loadContacts());
-  const [safeWord, setSafeWordState] = useState<SafeWordConfig | null>(() => loadSafeWord());
-  const [drillProgress, setDrillProgress] = useState<DrillProgress>(() => loadDrillProgress());
-  const [complaintDraft, setComplaintDraft] = useState<ComplaintDraft>(() => loadComplaintDraft());
-  const [stats, setStats] = useState<ProtectionStats>(() => loadStats());
+  const [contacts, setContacts] = useState<TrustedContact[]>([]);
+  const [safeWord, setSafeWordState] = useState<SafeWordConfig | null>(null);
+  const [safeWordLocked, setSafeWordLocked] = useState(false);
+  const [lockedSafeWordQuestion, setLockedSafeWordQuestion] = useState<string | null>(null);
+  const [encryptedSafeWordRow, setEncryptedSafeWordRow] = useState<DbSafeWordRow | null>(null);
+  const [drillProgress, setDrillProgress] = useState<DrillProgress>(DEFAULT_DRILL_PROGRESS);
+  const [complaintDraft, setComplaintDraft] = useState<ComplaintDraft>(DEFAULT_COMPLAINT);
+  const [stats, setStats] = useState<ProtectionStats>(DEFAULT_STATS);
+
+  // Refs prevent StrictMode double-invocation from issuing duplicate cloud writes
+  const settingsRef = useRef(settings);
+  const drillRef = useRef(drillProgress);
+  const complaintRef = useRef(complaintDraft);
+  const statsRef = useRef(stats);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  useEffect(() => {
+    drillRef.current = drillProgress;
+  }, [drillProgress]);
+  useEffect(() => {
+    complaintRef.current = complaintDraft;
+  }, [complaintDraft]);
+  useEffect(() => {
+    statsRef.current = stats;
+  }, [stats]);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -85,94 +134,285 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     html.lang = settings.language;
   }, [settings]);
 
-  const updateSettings = useCallback((partial: Partial<AppSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...partial };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
+  // Hydrate or reset user-owned state whenever the authenticated user changes
+  useEffect(() => {
+    let cancelled = false;
 
-  const addContact = useCallback((contact: Omit<TrustedContact, 'id'>) => {
-    setContacts((prev) => {
-      const next = [...prev, { ...contact, id: `ct_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }];
-      saveContacts(next);
-      return next;
-    });
-  }, []);
+    if (!user) {
+      setCloudLoading(false);
+      setCloudError(null);
+      setProfile(null);
+      setContacts([]);
+      setSafeWordState(null);
+      setSafeWordLocked(false);
+      setLockedSafeWordQuestion(null);
+      setEncryptedSafeWordRow(null);
+      setDrillProgress(DEFAULT_DRILL_PROGRESS);
+      setComplaintDraft(DEFAULT_COMPLAINT);
+      setStats(DEFAULT_STATS);
+      setPrefillCheckMessage('');
+      setPanicOpen(false);
+      setActiveTab('home');
+      setMoreSubView('menu');
+      return;
+    }
 
-  const removeContact = useCallback((id: string) => {
-    setContacts((prev) => {
-      const next = prev.filter((c) => c.id !== id);
-      saveContacts(next);
-      return next;
-    });
-  }, []);
+    setActiveTab('home');
+    setMoreSubView('menu');
+    setCloudLoading(true);
+    setCloudError(null);
 
-  const setSafeWordConfig = useCallback((cfg: SafeWordConfig | null) => {
-    setSafeWordState(cfg);
-    saveSafeWord(cfg);
-  }, []);
+    const fullName =
+      typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+
+    loadAllUserCloudData(user.id, user.email ?? '', fullName)
+      .then((loaded) => {
+        if (cancelled) return;
+        setProfile(loaded.profile);
+        setSettings(loaded.settings);
+        setContacts(loaded.contacts);
+        setSafeWordState(loaded.safeWord);
+        setSafeWordLocked(loaded.safeWordLocked);
+        setLockedSafeWordQuestion(loaded.lockedSafeWordQuestion);
+        setEncryptedSafeWordRow(loaded.encryptedSafeWordRow);
+        setDrillProgress(loaded.drillProgress);
+        setComplaintDraft(loaded.complaintDraft);
+        setStats(loaded.stats);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : 'Failed to load account data from Supabase.';
+        setCloudError(message);
+      })
+      .finally(() => {
+        if (!cancelled) setCloudLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const updateSettings = useCallback(
+    (partial: Partial<AppSettings>) => {
+      const next = { ...settingsRef.current, ...partial };
+      settingsRef.current = next;
+      setSettings(next);
+
+      if (user) {
+        void saveCloudPreferences(user.id, next).catch((err) => {
+          console.error('Failed to sync preferences to Supabase:', err);
+        });
+      } else {
+        saveSettings(next);
+      }
+    },
+    [user],
+  );
+
+  const addContact = useCallback(
+    async (contact: Omit<TrustedContact, 'id'>) => {
+      if (!user) return;
+      const created = await insertCloudContact(user.id, contact);
+      setContacts((prev) => [...prev, created]);
+    },
+    [user],
+  );
+
+  const removeContact = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      setContacts((prev) => prev.filter((c) => c.id !== id));
+      try {
+        await deleteCloudContact(user.id, id);
+      } catch (err) {
+        console.error('Failed to delete contact in Supabase:', err);
+      }
+    },
+    [user],
+  );
+
+  const unlockSafeWord = useCallback(
+    async (password: string): Promise<boolean> => {
+      if (!user || !encryptedSafeWordRow) return false;
+      try {
+        const decrypted = await unlockSafeWordWithPassword(
+          user.id,
+          password,
+          encryptedSafeWordRow,
+        );
+        setSafeWordState(decrypted);
+        setSafeWordLocked(false);
+        setLockedSafeWordQuestion(null);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [user, encryptedSafeWordRow],
+  );
+
+  const setSafeWordConfig = useCallback(
+    async (cfg: SafeWordConfig | null, unlockPassword?: string): Promise<boolean> => {
+      if (!user) return false;
+      if (!cfg) {
+        setSafeWordState(null);
+        setSafeWordLocked(false);
+        setLockedSafeWordQuestion(null);
+        setEncryptedSafeWordRow(null);
+        await deleteCloudSafeWord(user.id);
+        return true;
+      }
+
+      let kek = await loadKekFromDevice(user.id);
+      let kdfSalt = profile?.kdfSalt ?? null;
+      let kdfIterations = profile?.kdfIterations ?? 310_000;
+
+      if ((!kek || !kdfSalt) && unlockPassword) {
+        const fullName =
+          typeof user.user_metadata?.full_name === 'string'
+            ? user.user_metadata.full_name
+            : profile?.fullName ?? '';
+        const derived = await deriveAndCacheUserKek(
+          user.id,
+          unlockPassword,
+          user.email ?? profile?.email ?? '',
+          fullName,
+        );
+        kek = derived.kek;
+        kdfSalt = derived.kdfSalt;
+        kdfIterations = derived.kdfIterations;
+        setProfile((prev) =>
+          prev
+            ? { ...prev, kdfSalt, kdfIterations }
+            : {
+                id: user.id,
+                fullName,
+                email: user.email ?? '',
+                kdfSalt,
+                kdfIterations,
+              },
+        );
+      }
+
+      if (!kek || !kdfSalt) {
+        setSafeWordLocked(true);
+        return false;
+      }
+
+      const savedRow = await saveCloudSafeWord(user.id, cfg, kek, kdfSalt, kdfIterations);
+      setEncryptedSafeWordRow(savedRow);
+      setSafeWordState(cfg);
+      setSafeWordLocked(false);
+      setLockedSafeWordQuestion(null);
+      return true;
+    },
+    [user, profile],
+  );
 
   const recordDrillAnswer = useCallback(
     (scenarioId: string, selectedIndex: number, isCorrect: boolean, points: number) => {
-      setDrillProgress((prev) => {
-        const alreadyAnswered = Boolean(prev.answers[scenarioId]);
-        const newCompleted = prev.completedIds.includes(scenarioId)
-          ? prev.completedIds
-          : [...prev.completedIds, scenarioId];
+      const prev = drillRef.current;
+      const alreadyAnswered = Boolean(prev.answers[scenarioId]);
+      const newCompleted = prev.completedIds.includes(scenarioId)
+        ? prev.completedIds
+        : [...prev.completedIds, scenarioId];
 
-        const prevWasCorrect = prev.answers[scenarioId]?.correct ?? false;
-        const earned = isCorrect && !prevWasCorrect ? points : 0;
-        const totalPoints = prev.totalPoints + earned;
+      const prevWasCorrect = prev.answers[scenarioId]?.correct ?? false;
+      const earned = isCorrect && !prevWasCorrect ? points : 0;
+      const totalPoints = prev.totalPoints + earned;
 
-        const badges = new Set(prev.badges);
-        if (newCompleted.length >= 1) badges.add('First Line of Defense');
-        if (newCompleted.length >= 4) badges.add('Scam Spotter');
-        if (newCompleted.length >= 8) badges.add('Family Cyber Guardian');
-        if (totalPoints >= 100) badges.add('100-Point Shield');
+      const badges = new Set(prev.badges);
+      if (newCompleted.length >= 1) badges.add('First Line of Defense');
+      if (newCompleted.length >= 4) badges.add('Scam Spotter');
+      if (newCompleted.length >= 8) badges.add('Family Cyber Guardian');
+      if (totalPoints >= 100) badges.add('100-Point Shield');
 
-        const next: DrillProgress = {
-          completedIds: alreadyAnswered ? prev.completedIds : newCompleted,
-          totalPoints,
-          badges: Array.from(badges),
-          answers: {
-            ...prev.answers,
-            [scenarioId]: { selectedIndex, correct: isCorrect || prevWasCorrect },
-          },
-        };
-        saveDrillProgress(next);
-        return next;
-      });
+      const next: DrillProgress = {
+        completedIds: alreadyAnswered ? prev.completedIds : newCompleted,
+        totalPoints,
+        badges: Array.from(badges),
+        answers: {
+          ...prev.answers,
+          [scenarioId]: { selectedIndex, correct: isCorrect || prevWasCorrect },
+        },
+      };
+
+      drillRef.current = next;
+      setDrillProgress(next);
+
+      if (user) {
+        void saveCloudDrillProgress(user.id, next).catch((err) => {
+          console.error('Failed to sync drill progress to Supabase:', err);
+        });
+      }
     },
-    [],
+    [user],
   );
 
-  const updateComplaintDraft = useCallback((partial: Partial<ComplaintDraft>) => {
-    setComplaintDraft((prev) => {
-      const next = { ...prev, ...partial, updatedAt: new Date().toISOString() };
-      saveComplaintDraft(next);
-      return next;
-    });
-  }, []);
+  const updateComplaintDraft = useCallback(
+    (partial: Partial<ComplaintDraft>) => {
+      const next: ComplaintDraft = {
+        ...complaintRef.current,
+        ...partial,
+        updatedAt: new Date().toISOString(),
+      };
+      complaintRef.current = next;
+      setComplaintDraft(next);
 
-  const appendCallTranscriptToComplaint = useCallback((transcript: string) => {
-    setComplaintDraft((prev) => {
+      if (user) {
+        void saveCloudComplaintDraft(user.id, next).catch((err) => {
+          console.error('Failed to sync complaint draft to Supabase:', err);
+        });
+      }
+    },
+    [user],
+  );
+
+  const appendCallTranscriptToComplaint = useCallback(
+    (transcript: string) => {
+      const prev = complaintRef.current;
       const notePrefix = prev.evidenceNotes ? `${prev.evidenceNotes}\n\n` : '';
       const next: ComplaintDraft = {
         ...prev,
         evidenceNotes: `${notePrefix}[Live Call Guard Transcript saved on ${new Date().toLocaleString()}]:\n${transcript}`,
         updatedAt: new Date().toISOString(),
       };
-      saveComplaintDraft(next);
-      return next;
-    });
-  }, []);
+      complaintRef.current = next;
+      setComplaintDraft(next);
 
-  const recordRiskCheck = useCallback((riskLevel: RiskLevel) => {
-    const next = recordCheckInStats(riskLevel);
-    setStats(next);
-  }, []);
+      if (user) {
+        void saveCloudComplaintDraft(user.id, next).catch((err) => {
+          console.error('Failed to sync transcript to Complaint Kit in Supabase:', err);
+        });
+      }
+    },
+    [user],
+  );
+
+  const recordRiskCheck = useCallback(
+    (riskLevel: RiskLevel) => {
+      const current = statsRef.current;
+      const next: ProtectionStats = {
+        totalChecks: current.totalChecks + 1,
+        highRiskCount: current.highRiskCount + (riskLevel === 'high_risk' ? 1 : 0),
+        beCarefulCount: current.beCarefulCount + (riskLevel === 'be_careful' ? 1 : 0),
+        noWarningSignsCount:
+          current.noWarningSignsCount + (riskLevel === 'no_known_warning_signs' ? 1 : 0),
+        lastCheckAt: new Date().toISOString(),
+      };
+      statsRef.current = next;
+      setStats(next);
+
+      if (user) {
+        void saveCloudProtectionStats(user.id, next).catch((err) => {
+          console.error('Failed to sync protection stats to Supabase:', err);
+        });
+      }
+    },
+    [user],
+  );
 
   const openPanic = useCallback((paidMode = false) => {
     setPanicInitialPaidMode(paidMode);
@@ -180,15 +420,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const wipeAllData = useCallback(async () => {
+    if (user) {
+      await deleteAllCloudUserData(user.id);
+    }
     await deleteAllAppData();
+    clearLocalUserDataKeys();
     setContacts([]);
     setSafeWordState(null);
+    setSafeWordLocked(false);
+    setLockedSafeWordQuestion(null);
+    setEncryptedSafeWordRow(null);
+    drillRef.current = DEFAULT_DRILL_PROGRESS;
+    complaintRef.current = DEFAULT_COMPLAINT;
+    statsRef.current = DEFAULT_STATS;
+    settingsRef.current = DEFAULT_SETTINGS;
     setDrillProgress(DEFAULT_DRILL_PROGRESS);
     setComplaintDraft(DEFAULT_COMPLAINT);
     setStats(DEFAULT_STATS);
     setSettings(DEFAULT_SETTINGS);
     setPrefillCheckMessage('');
-  }, []);
+  }, [user]);
 
   return (
     <AppContext.Provider
@@ -205,12 +456,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPanicOpen,
         panicInitialPaidMode,
         openPanic,
+        cloudLoading,
+        cloudError,
+        profile,
         settings,
         updateSettings,
         contacts,
         addContact,
         removeContact,
         safeWord,
+        safeWordLocked,
+        lockedSafeWordQuestion,
+        unlockSafeWord,
         setSafeWordConfig,
         drillProgress,
         recordDrillAnswer,

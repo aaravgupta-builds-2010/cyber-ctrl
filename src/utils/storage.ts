@@ -131,13 +131,42 @@ export function saveSettings(settings: AppSettings): void {
 }
 
 /**
- * Deletes all Cyber CTRL persistent records from localStorage/sessionStorage.
+ * Returns true if any pre-cloud localStorage data exists for contacts, safe word,
+ * drill progress, complaint draft, or stats.
  */
-export async function deleteAllAppData(): Promise<void> {
+export function hasLegacyLocalUserData(): boolean {
+  try {
+    return Boolean(
+      window.localStorage.getItem(STORAGE_KEYS.CONTACTS) ||
+        window.localStorage.getItem(STORAGE_KEYS.SAFE_WORD) ||
+        window.localStorage.getItem(STORAGE_KEYS.DRILL) ||
+        window.localStorage.getItem(STORAGE_KEYS.COMPLAINT) ||
+        window.localStorage.getItem(STORAGE_KEYS.STATS),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes Cyber CTRL user-data keys from localStorage without touching Supabase auth storage.
+ */
+export function clearLocalUserDataKeys(): void {
   try {
     for (const key of Object.values(STORAGE_KEYS)) {
       window.localStorage.removeItem(key);
     }
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+/**
+ * Deletes all Cyber CTRL persistent records from localStorage/sessionStorage.
+ */
+export async function deleteAllAppData(): Promise<void> {
+  try {
+    clearLocalUserDataKeys();
     window.sessionStorage.clear();
     if ('caches' in window) {
       const cacheNames = await window.caches.keys();

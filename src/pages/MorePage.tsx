@@ -19,9 +19,12 @@ import {
   ChevronRight,
   ShieldCheck,
   Sparkles,
+  LogOut,
+  UserCheck,
 } from 'lucide-react';
 import type { CombinedAssessment } from '../types/cyber';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../i18n';
 import { DRILL_SCENARIOS, FIVE_STOP_SIGNS } from '../data/drillScenarios';
 import { AWARENESS_CARDS } from '../data/awarenessCards';
@@ -50,7 +53,9 @@ export const MorePage: React.FC = () => {
     wipeAllData,
     safeWord,
     recordRiskCheck,
+    profile,
   } = useApp();
+  const { user, signOut, signingOut } = useAuth();
   const { t, language } = useTranslation();
 
   // Drill local selection state
@@ -800,6 +805,33 @@ export const MorePage: React.FC = () => {
           />
         </label>
       </div>
+
+      {user && (
+        <div className="cyber-glass rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 shrink-0">
+              <UserCheck className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-bold text-lg text-white truncate">
+                {profile?.fullName?.trim() || user.email}
+              </p>
+              {user.email && (
+                <p className="text-sm text-slate-400 truncate">{user.email}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void signOut()}
+            className="btn-cyber btn-cyber-danger inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black shrink-0"
+          >
+            <LogOut className="w-5 h-5" />
+            <span>{signingOut ? t.common.loggingOut : t.common.logout}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

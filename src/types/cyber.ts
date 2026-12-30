@@ -55,6 +55,14 @@ export interface SafeWordConfig {
   updatedAt: string;
 }
 
+export interface UserProfile {
+  id: string;
+  fullName: string;
+  email: string;
+  kdfSalt: string | null;
+  kdfIterations: number;
+}
+
 export interface DrillProgress {
   completedIds: string[];
   totalPoints: number;

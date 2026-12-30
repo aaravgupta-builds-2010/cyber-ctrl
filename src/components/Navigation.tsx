@@ -8,15 +8,26 @@ import {
   Globe,
   Accessibility,
   AlertOctagon,
+  LogOut,
+  UserCheck,
 } from 'lucide-react';
 import type { MainTab } from '../types/cyber';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../i18n';
 import { BrandLogo } from './BrandLogo';
 
 export const Navigation: React.FC = () => {
-  const { activeTab, setActiveTab, setMoreSubView, settings, updateSettings, openPanic } = useApp();
+  const { activeTab, setActiveTab, setMoreSubView, settings, updateSettings, openPanic, profile } =
+    useApp();
+  const { user, signOut, signingOut } = useAuth();
   const { t } = useTranslation();
+
+  const displayIdentity =
+    profile?.fullName?.trim() ||
+    (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()) ||
+    user?.email ||
+    '';
 
   const items: Array<{ id: MainTab; label: string; icon: React.ReactNode }> = [
     { id: 'home', label: t.nav.home, icon: <Home className="w-5 h-5" /> },
@@ -117,6 +128,31 @@ export const Navigation: React.FC = () => {
               </span>
             </button>
           </div>
+
+          {user && (
+            <div className="cyber-subpanel rounded-2xl p-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate">{displayIdentity}</p>
+                  {user.email && displayIdentity !== user.email && (
+                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => void signOut()}
+                title={t.common.logout}
+                aria-label={t.common.logout}
+                className="btn-cyber btn-cyber-secondary px-2.5 py-2 rounded-xl text-xs font-bold text-red-200 hover:border-red-400/60 flex items-center gap-1 shrink-0 min-h-[38px]!"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-300" />
+                <span>{signingOut ? '...' : t.common.logout}</span>
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -151,6 +187,19 @@ export const Navigation: React.FC = () => {
             <Accessibility className="w-4 h-4 text-sky-300" />
             <span className="hidden sm:inline">{t.common.seniorMode}</span>
           </button>
+          {user && (
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void signOut()}
+              aria-label={t.common.logout}
+              title={t.common.logout}
+              className="btn-cyber btn-cyber-secondary px-3 py-2 rounded-xl text-sm font-bold text-red-200 flex items-center gap-1.5"
+            >
+              <LogOut className="w-4 h-4 text-red-300" />
+              <span className="hidden sm:inline">{t.common.logout}</span>
+            </button>
+          )}
         </div>
       </header>
 
