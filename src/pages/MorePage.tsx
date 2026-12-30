@@ -73,6 +73,9 @@ export const MorePage: React.FC = () => {
   // Privacy deletion confirmation state
   const [dataDeletedBanner, setDataDeletedBanner] = useState(false);
 
+  // Settings logout confirmation dialog state
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
   const renderBackHeader = (title: string) => (
     <div className="flex flex-wrap items-center gap-3">
       <button
@@ -807,29 +810,89 @@ export const MorePage: React.FC = () => {
       </div>
 
       {user && (
-        <div className="cyber-glass rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 shrink-0">
+        <section className="cyber-glass rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-3 border-b border-sky-400/15 pb-4">
+            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 shrink-0">
               <UserCheck className="w-6 h-6" />
             </div>
+            <div>
+              <h2 className="text-xl font-extrabold text-white tracking-tight">
+                {t.common.accountSectionTitle}
+              </h2>
+              <p className="text-sm text-slate-400">{t.common.accountSignedInAs}</p>
+            </div>
+          </div>
+
+          <div className="cyber-subpanel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="font-bold text-lg text-white truncate">
                 {profile?.fullName?.trim() || user.email}
               </p>
               {user.email && (
-                <p className="text-sm text-slate-400 truncate">{user.email}</p>
+                <p className="text-sm text-cyan-200/85 truncate">{user.email}</p>
               )}
             </div>
+
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => setLogoutConfirmOpen(true)}
+              className="btn-cyber btn-cyber-secondary border-cyan-400/50 hover:border-cyan-300 text-cyan-100 inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl font-bold shrink-0 shadow-[0_0_20px_-8px_rgba(34,211,238,0.4)]"
+            >
+              <LogOut className="w-5 h-5 text-cyan-300" />
+              <span>{signingOut ? t.common.loggingOut : t.common.logout}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={signingOut}
-            onClick={() => void signOut()}
-            className="btn-cyber btn-cyber-danger inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black shrink-0"
-          >
-            <LogOut className="w-5 h-5" />
-            <span>{signingOut ? t.common.loggingOut : t.common.logout}</span>
-          </button>
+        </section>
+      )}
+
+      {logoutConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="logout-confirm-title"
+          className="fixed inset-0 z-50 bg-[#02050e]/85 backdrop-blur-md p-4 flex items-center justify-center"
+        >
+          <div className="w-full max-w-md rounded-3xl cyber-glass border-cyan-400/45 p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 shrink-0">
+                <LogOut className="w-6 h-6" />
+              </div>
+              <h3
+                id="logout-confirm-title"
+                className="text-xl font-extrabold text-white tracking-tight"
+              >
+                {t.common.logoutConfirmTitle}
+              </h3>
+            </div>
+
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+              {t.common.logoutConfirmBody}
+            </p>
+
+            <div className="flex flex-wrap justify-end gap-3 pt-1">
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="btn-cyber btn-cyber-secondary px-4 py-2.5 rounded-xl font-semibold"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={async () => {
+                  await signOut();
+                  setLogoutConfirmOpen(false);
+                }}
+                className="btn-cyber btn-cyber-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-extrabold"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{signingOut ? t.common.loggingOut : t.common.logout}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

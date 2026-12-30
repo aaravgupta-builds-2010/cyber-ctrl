@@ -39,6 +39,11 @@ export const hi: TranslationDict = {
     logout: 'लॉग आउट',
     loggingOut: 'लॉग आउट हो रहा है...',
     syncingCloud: 'आपका सुरक्षित खाता सिंक हो रहा है...',
+    accountSectionTitle: 'खाता (Account)',
+    accountSignedInAs: 'आपके व्यक्तिगत Cyber CTRL क्लाउड खाते में लॉग इन है',
+    logoutConfirmTitle: 'क्या आप वाकई लॉग आउट करना चाहते हैं?',
+    logoutConfirmBody:
+      'आपके पारिवारिक संपर्क, एन्क्रिप्टेड Safe Word और सेटिंग्स अगले लॉग इन के लिए आपके खाते में सुरक्षित रहेंगे।',
   },
   auth: {
     signInTab: 'लॉग इन',

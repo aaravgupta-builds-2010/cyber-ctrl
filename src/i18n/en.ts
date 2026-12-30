@@ -37,6 +37,11 @@ export const en = {
     logout: 'Log Out',
     loggingOut: 'Logging out...',
     syncingCloud: 'Syncing your protected account...',
+    accountSectionTitle: 'Account',
+    accountSignedInAs: 'Signed in to your personal Cyber CTRL cloud account',
+    logoutConfirmTitle: 'Are you sure you want to log out?',
+    logoutConfirmBody:
+      'Your family contacts, encrypted Safe Word, and preferences remain safely saved in your account for your next sign-in.',
   },
   auth: {
     signInTab: 'Sign In',
