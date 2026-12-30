@@ -12,6 +12,22 @@ import { clearAllKeksFromDevice, clearKekFromDevice } from '../utils/safeWordCry
 import { clearLocalUserDataKeys } from '../utils/storage';
 import { deriveAndCacheUserKek } from '../utils/supabaseData';
 
+const NAV_STATE_SESSION_KEY = 'cyber_ctrl_nav_state';
+
+function clearSessionNavState(): void {
+  try {
+    window.sessionStorage.removeItem(NAV_STATE_SESSION_KEY);
+    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+      const key = window.sessionStorage.key(i);
+      if (key && key.startsWith('cyber_ctrl_check_draft_')) {
+        window.sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
 export interface SignUpResult {
   needsEmailVerification: boolean;
   alreadyRegisteredHint: boolean;
@@ -101,6 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         data.user.email ?? email.trim(),
         fullName,
       );
+      clearSessionNavState();
       setSession(data.session);
     } finally {
       manualAuthInFlightRef.current = false;
@@ -127,6 +144,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (data.session && data.user) {
           await deriveAndCacheUserKek(data.user.id, password, cleanEmail, cleanName);
+          clearSessionNavState();
           setSession(data.session);
           return { needsEmailVerification: false, alreadyRegisteredHint: false };
         }
@@ -157,6 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await clearAllKeksFromDevice();
       }
       clearLocalUserDataKeys();
+      clearSessionNavState();
       if (isSupabaseConfigured) {
         const supabase = getSupabaseClient();
         await supabase.auth.signOut();

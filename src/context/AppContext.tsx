@@ -83,14 +83,71 @@ interface AppContextValue {
   wipeAllData: () => Promise<void>;
 }
 
+const NAV_STATE_SESSION_KEY = 'cyber_ctrl_nav_state';
+const VALID_MAIN_TABS: readonly MainTab[] = ['home', 'check', 'live-guard', 'family', 'more'];
+const VALID_CHECK_SUB_TABS: readonly CheckSubTab[] = ['message', 'screenshot-qr', 'link-upi'];
+const VALID_MORE_SUB_VIEWS: readonly MoreSubView[] = [
+  'menu',
+  'drill',
+  'complaint',
+  'awareness',
+  'privacy',
+  'settings',
+];
+
+interface SavedSessionNavState {
+  userId: string;
+  activeTab: MainTab;
+  checkSubTab: CheckSubTab;
+  moreSubView: MoreSubView;
+}
+
+function loadSessionNavState(expectedUserId: string): SavedSessionNavState | null {
+  try {
+    const raw = window.sessionStorage.getItem(NAV_STATE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSessionNavState>;
+    if (parsed.userId !== expectedUserId) return null;
+    if (
+      !parsed.activeTab ||
+      !VALID_MAIN_TABS.includes(parsed.activeTab) ||
+      !parsed.checkSubTab ||
+      !VALID_CHECK_SUB_TABS.includes(parsed.checkSubTab) ||
+      !parsed.moreSubView ||
+      !VALID_MORE_SUB_VIEWS.includes(parsed.moreSubView)
+    ) {
+      return null;
+    }
+    return parsed as SavedSessionNavState;
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionNavState(state: SavedSessionNavState): void {
+  try {
+    window.sessionStorage.setItem(NAV_STATE_SESSION_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota/private-mode errors
+  }
+}
+
+function clearSessionNavState(): void {
+  try {
+    window.sessionStorage.removeItem(NAV_STATE_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<MainTab>('home');
-  const [checkSubTab, setCheckSubTab] = useState<CheckSubTab>('message');
-  const [moreSubView, setMoreSubView] = useState<MoreSubView>('menu');
+  const [activeTab, setActiveTabState] = useState<MainTab>('home');
+  const [checkSubTab, setCheckSubTabState] = useState<CheckSubTab>('message');
+  const [moreSubView, setMoreSubViewState] = useState<MoreSubView>('menu');
   const [prefillCheckMessage, setPrefillCheckMessage] = useState('');
   const [panicOpen, setPanicOpen] = useState(false);
   const [panicInitialPaidMode, setPanicInitialPaidMode] = useState(false);
@@ -115,6 +172,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const statsRef = useRef(stats);
   const userRef = useRef(user);
   const hydratedUserIdRef = useRef<string | null>(null);
+  const navRef = useRef({ activeTab, checkSubTab, moreSubView });
+
+  useEffect(() => {
+    navRef.current = { activeTab, checkSubTab, moreSubView };
+  }, [activeTab, checkSubTab, moreSubView]);
+
+  const setActiveTab = useCallback((tab: MainTab) => {
+    navRef.current = { ...navRef.current, activeTab: tab };
+    setActiveTabState(tab);
+    if (hydratedUserIdRef.current) {
+      saveSessionNavState({
+        userId: hydratedUserIdRef.current,
+        ...navRef.current,
+      });
+    }
+  }, []);
+
+  const setCheckSubTab = useCallback((sub: CheckSubTab) => {
+    navRef.current = { ...navRef.current, checkSubTab: sub };
+    setCheckSubTabState(sub);
+    if (hydratedUserIdRef.current) {
+      saveSessionNavState({
+        userId: hydratedUserIdRef.current,
+        ...navRef.current,
+      });
+    }
+  }, []);
+
+  const setMoreSubView = useCallback((view: MoreSubView) => {
+    navRef.current = { ...navRef.current, moreSubView: view };
+    setMoreSubViewState(view);
+    if (hydratedUserIdRef.current) {
+      saveSessionNavState({
+        userId: hydratedUserIdRef.current,
+        ...navRef.current,
+      });
+    }
+  }, []);
 
   useEffect(() => {
     userRef.current = user;
@@ -141,12 +236,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const userId = user?.id ?? null;
 
-  // Hydrate or reset user-owned state only when the authenticated userId actually changes
+  // Hydrate or reset user-owned state only when auth finishes resolving and userId actually changes
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
 
     if (!userId) {
       hydratedUserIdRef.current = null;
+      clearSessionNavState();
       setCloudLoading(false);
       setCloudError(null);
       setProfile(null);
@@ -160,8 +257,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setStats(DEFAULT_STATS);
       setPrefillCheckMessage('');
       setPanicOpen(false);
-      setActiveTab('home');
-      setMoreSubView('menu');
+      navRef.current = { activeTab: 'home', checkSubTab: 'message', moreSubView: 'menu' };
+      setActiveTabState('home');
+      setCheckSubTabState('message');
+      setMoreSubViewState('menu');
       return;
     }
 
@@ -171,8 +270,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     hydratedUserIdRef.current = userId;
-    setActiveTab('home');
-    setMoreSubView('menu');
+    const restoredNav = loadSessionNavState(userId);
+    if (restoredNav) {
+      navRef.current = {
+        activeTab: restoredNav.activeTab,
+        checkSubTab: restoredNav.checkSubTab,
+        moreSubView: restoredNav.moreSubView,
+      };
+      setActiveTabState(restoredNav.activeTab);
+      setCheckSubTabState(restoredNav.checkSubTab);
+      setMoreSubViewState(restoredNav.moreSubView);
+    } else {
+      navRef.current = { activeTab: 'home', checkSubTab: 'message', moreSubView: 'menu' };
+      setActiveTabState('home');
+      setCheckSubTabState('message');
+      setMoreSubViewState('menu');
+    }
     setCloudLoading(true);
     setCloudError(null);
 
@@ -209,7 +322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, authLoading]);
 
   const updateSettings = useCallback(
     (partial: Partial<AppSettings>) => {
@@ -217,45 +330,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settingsRef.current = next;
       setSettings(next);
 
-      if (user) {
-        void saveCloudPreferences(user.id, next).catch((err) => {
+      if (userId) {
+        void saveCloudPreferences(userId, next).catch((err) => {
           console.error('Failed to sync preferences to Supabase:', err);
         });
       } else {
         saveSettings(next);
       }
     },
-    [user],
+    [userId],
   );
 
   const addContact = useCallback(
     async (contact: Omit<TrustedContact, 'id'>) => {
-      if (!user) return;
-      const created = await insertCloudContact(user.id, contact);
+      if (!userId) return;
+      const created = await insertCloudContact(userId, contact);
       setContacts((prev) => [...prev, created]);
     },
-    [user],
+    [userId],
   );
 
   const removeContact = useCallback(
     async (id: string) => {
-      if (!user) return;
+      if (!userId) return;
       setContacts((prev) => prev.filter((c) => c.id !== id));
       try {
-        await deleteCloudContact(user.id, id);
+        await deleteCloudContact(userId, id);
       } catch (err) {
         console.error('Failed to delete contact in Supabase:', err);
       }
     },
-    [user],
+    [userId],
   );
 
   const unlockSafeWord = useCallback(
     async (password: string): Promise<boolean> => {
-      if (!user || !encryptedSafeWordRow) return false;
+      if (!userId || !encryptedSafeWordRow) return false;
       try {
         const decrypted = await unlockSafeWordWithPassword(
-          user.id,
+          userId,
           password,
           encryptedSafeWordRow,
         );
@@ -267,34 +380,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [user, encryptedSafeWordRow],
+    [userId, encryptedSafeWordRow],
   );
 
   const setSafeWordConfig = useCallback(
     async (cfg: SafeWordConfig | null, unlockPassword?: string): Promise<boolean> => {
-      if (!user) return false;
+      const currentUser = userRef.current;
+      if (!userId || !currentUser) return false;
       if (!cfg) {
         setSafeWordState(null);
         setSafeWordLocked(false);
         setLockedSafeWordQuestion(null);
         setEncryptedSafeWordRow(null);
-        await deleteCloudSafeWord(user.id);
+        await deleteCloudSafeWord(userId);
         return true;
       }
 
-      let kek = await loadKekFromDevice(user.id);
+      let kek = await loadKekFromDevice(userId);
       let kdfSalt = profile?.kdfSalt ?? null;
       let kdfIterations = profile?.kdfIterations ?? 310_000;
 
       if ((!kek || !kdfSalt) && unlockPassword) {
         const fullName =
-          typeof user.user_metadata?.full_name === 'string'
-            ? user.user_metadata.full_name
+          typeof currentUser.user_metadata?.full_name === 'string'
+            ? currentUser.user_metadata.full_name
             : profile?.fullName ?? '';
         const derived = await deriveAndCacheUserKek(
-          user.id,
+          userId,
           unlockPassword,
-          user.email ?? profile?.email ?? '',
+          currentUser.email ?? profile?.email ?? '',
           fullName,
         );
         kek = derived.kek;
@@ -304,9 +418,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev
             ? { ...prev, kdfSalt, kdfIterations }
             : {
-                id: user.id,
+                id: userId,
                 fullName,
-                email: user.email ?? '',
+                email: currentUser.email ?? '',
                 kdfSalt,
                 kdfIterations,
               },
@@ -318,14 +432,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
 
-      const savedRow = await saveCloudSafeWord(user.id, cfg, kek, kdfSalt, kdfIterations);
+      const savedRow = await saveCloudSafeWord(userId, cfg, kek, kdfSalt, kdfIterations);
       setEncryptedSafeWordRow(savedRow);
       setSafeWordState(cfg);
       setSafeWordLocked(false);
       setLockedSafeWordQuestion(null);
       return true;
     },
-    [user, profile],
+    [userId, profile],
   );
 
   const recordDrillAnswer = useCallback(
@@ -359,13 +473,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       drillRef.current = next;
       setDrillProgress(next);
 
-      if (user) {
-        void saveCloudDrillProgress(user.id, next).catch((err) => {
+      if (userId) {
+        void saveCloudDrillProgress(userId, next).catch((err) => {
           console.error('Failed to sync drill progress to Supabase:', err);
         });
       }
     },
-    [user],
+    [userId],
   );
 
   const updateComplaintDraft = useCallback(
@@ -378,13 +492,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintRef.current = next;
       setComplaintDraft(next);
 
-      if (user) {
-        void saveCloudComplaintDraft(user.id, next).catch((err) => {
+      if (userId) {
+        void saveCloudComplaintDraft(userId, next).catch((err) => {
           console.error('Failed to sync complaint draft to Supabase:', err);
         });
       }
     },
-    [user],
+    [userId],
   );
 
   const appendCallTranscriptToComplaint = useCallback(
@@ -399,13 +513,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       complaintRef.current = next;
       setComplaintDraft(next);
 
-      if (user) {
-        void saveCloudComplaintDraft(user.id, next).catch((err) => {
+      if (userId) {
+        void saveCloudComplaintDraft(userId, next).catch((err) => {
           console.error('Failed to sync transcript to Complaint Kit in Supabase:', err);
         });
       }
     },
-    [user],
+    [userId],
   );
 
   const recordRiskCheck = useCallback(
@@ -422,13 +536,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       statsRef.current = next;
       setStats(next);
 
-      if (user) {
-        void saveCloudProtectionStats(user.id, next).catch((err) => {
+      if (userId) {
+        void saveCloudProtectionStats(userId, next).catch((err) => {
           console.error('Failed to sync protection stats to Supabase:', err);
         });
       }
     },
-    [user],
+    [userId],
   );
 
   const openPanic = useCallback((paidMode = false) => {
@@ -437,11 +551,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const wipeAllData = useCallback(async () => {
-    if (user) {
-      await deleteAllCloudUserData(user.id);
+    if (userId) {
+      await deleteAllCloudUserData(userId);
     }
     await deleteAllAppData();
     clearLocalUserDataKeys();
+    clearSessionNavState();
     setContacts([]);
     setSafeWordState(null);
     setSafeWordLocked(false);
@@ -456,7 +571,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStats(DEFAULT_STATS);
     setSettings(DEFAULT_SETTINGS);
     setPrefillCheckMessage('');
-  }, [user]);
+  }, [userId]);
 
   return (
     <AppContext.Provider

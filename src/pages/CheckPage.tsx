@@ -41,6 +41,54 @@ interface RedactBox {
   h: number;
 }
 
+interface CheckSessionDraft {
+  messageText?: string;
+  linkInput?: string;
+  qrManualText?: string;
+  screenshotDataUrl?: string;
+  redactBoxes?: RedactBox[];
+}
+
+function getCheckDraftKey(userId: string | undefined): string {
+  return `cyber_ctrl_check_draft_${userId || 'active'}`;
+}
+
+function readCheckSessionDraft(key: string): CheckSessionDraft {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return {};
+    return JSON.parse(raw) as CheckSessionDraft;
+  } catch {
+    return {};
+  }
+}
+
+function writeCheckSessionDraft(key: string, partial: Partial<CheckSessionDraft>): void {
+  try {
+    const current = readCheckSessionDraft(key);
+    window.sessionStorage.setItem(key, JSON.stringify({ ...current, ...partial }));
+  } catch {
+    // Ignore sessionStorage quota or private-mode errors
+  }
+}
+
+function encodeImageForSessionDraft(img: HTMLImageElement): string | undefined {
+  try {
+    const maxW = 720;
+    const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    return dataUrl.length <= 2_000_000 ? dataUrl : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const CheckPage: React.FC = () => {
   const {
     checkSubTab,
@@ -49,11 +97,20 @@ export const CheckPage: React.FC = () => {
     setPrefillCheckMessage,
     safeWord,
     recordRiskCheck,
+    profile,
   } = useApp();
   const { t, language } = useTranslation();
 
+  const draftKey = getCheckDraftKey(profile?.id);
+  const initialDraftRef = useRef<CheckSessionDraft | null>(null);
+  if (initialDraftRef.current === null) {
+    initialDraftRef.current = readCheckSessionDraft(draftKey);
+  }
+
   // --- Sub-tab 1: Message & 5 Quick Questions ---
-  const [messageText, setMessageText] = useState(prefillCheckMessage);
+  const [messageText, setMessageText] = useState(
+    prefillCheckMessage || initialDraftRef.current.messageText || '',
+  );
   const [questions, setQuestions] = useState<FiveQuestionsState>({
     unexpectedContact: false,
     urgencyOrFear: false,
@@ -107,7 +164,9 @@ export const CheckPage: React.FC = () => {
   // --- Sub-tab 2: Screenshot Redaction/Crop + QR Scanner ---
   const [originalImage, setOriginalImage] = useState<HTMLImageElement | null>(null);
   const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
-  const [redactBoxes, setRedactBoxes] = useState<RedactBox[]>([]);
+  const [redactBoxes, setRedactBoxes] = useState<RedactBox[]>(
+    () => initialDraftRef.current?.redactBoxes ?? [],
+  );
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
   const [cropToolActive, setCropToolActive] = useState(false);
@@ -120,11 +179,30 @@ export const CheckPage: React.FC = () => {
   // QR states
   const [qrDecoded, setQrDecoded] = useState<DecodedQrUpi | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
-  const [qrManualText, setQrManualText] = useState('');
+  const [qrManualText, setQrManualText] = useState(
+    () => initialDraftRef.current?.qrManualText ?? '',
+  );
   const [cameraActive, setCameraActive] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+
+  // Restore volatile screenshot preview from sessionStorage if tab was discarded by OS
+  useEffect(() => {
+    const savedDataUrl = initialDraftRef.current?.screenshotDataUrl;
+    if (!savedDataUrl) return;
+    let active = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!active) return;
+      setOriginalImage(img);
+      setLoadedImage(img);
+    };
+    img.src = savedDataUrl;
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Redraw screenshot canvas whenever image, redactions, or crop box change
   useEffect(() => {
@@ -181,6 +259,7 @@ export const CheckPage: React.FC = () => {
 
   const handleScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -191,6 +270,11 @@ export const CheckPage: React.FC = () => {
       setCropBox(null);
       setCropToolActive(false);
       setImageAssessment(null);
+      const encoded = encodeImageForSessionDraft(img);
+      writeCheckSessionDraft(draftKey, {
+        screenshotDataUrl: encoded,
+        redactBoxes: [],
+      });
       URL.revokeObjectURL(url);
     };
     img.src = url;
@@ -220,6 +304,11 @@ export const CheckPage: React.FC = () => {
       setRedactBoxes([]);
       setCropBox(null);
       setCropToolActive(false);
+      const encoded = encodeImageForSessionDraft(croppedImg);
+      writeCheckSessionDraft(draftKey, {
+        screenshotDataUrl: encoded,
+        redactBoxes: [],
+      });
     };
     croppedImg.src = outCanvas.toDataURL('image/png');
   };
@@ -321,6 +410,7 @@ export const CheckPage: React.FC = () => {
 
   const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setQrError(null);
     try {
@@ -346,8 +436,17 @@ export const CheckPage: React.FC = () => {
   };
 
   // --- Sub-tab 3: Link & UPI Checker ---
-  const [linkInput, setLinkInput] = useState('');
+  const [linkInput, setLinkInput] = useState(() => initialDraftRef.current?.linkInput ?? '');
   const [linkResult, setLinkResult] = useState<LinkUpiAnalysis | null>(null);
+
+  useEffect(() => {
+    writeCheckSessionDraft(draftKey, {
+      messageText,
+      linkInput,
+      qrManualText,
+      redactBoxes,
+    });
+  }, [draftKey, messageText, linkInput, qrManualText, redactBoxes]);
 
   const handleLinkInspect = () => {
     const res = analyzeLinkOrUpi(linkInput, language);
@@ -526,7 +625,13 @@ export const CheckPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (originalImage) setLoadedImage(originalImage);
+                      if (originalImage) {
+                        setLoadedImage(originalImage);
+                        writeCheckSessionDraft(draftKey, {
+                          screenshotDataUrl: encodeImageForSessionDraft(originalImage),
+                          redactBoxes: [],
+                        });
+                      }
                       setRedactBoxes([]);
                       setCropBox(null);
                       setCropToolActive(false);
