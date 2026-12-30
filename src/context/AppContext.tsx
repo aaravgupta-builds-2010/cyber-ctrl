@@ -113,7 +113,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const drillRef = useRef(drillProgress);
   const complaintRef = useRef(complaintDraft);
   const statsRef = useRef(stats);
+  const userRef = useRef(user);
+  const hydratedUserIdRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
@@ -134,11 +139,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     html.lang = settings.language;
   }, [settings]);
 
-  // Hydrate or reset user-owned state whenever the authenticated user changes
+  const userId = user?.id ?? null;
+
+  // Hydrate or reset user-owned state only when the authenticated userId actually changes
   useEffect(() => {
     let cancelled = false;
 
-    if (!user) {
+    if (!userId) {
+      hydratedUserIdRef.current = null;
       setCloudLoading(false);
       setCloudError(null);
       setProfile(null);
@@ -157,15 +165,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    // Preserve active tab, open screens, and selected files on token refresh or tab refocus
+    if (hydratedUserIdRef.current === userId) {
+      return;
+    }
+
+    hydratedUserIdRef.current = userId;
     setActiveTab('home');
     setMoreSubView('menu');
     setCloudLoading(true);
     setCloudError(null);
 
+    const currentUser = userRef.current;
     const fullName =
-      typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+      typeof currentUser?.user_metadata?.full_name === 'string'
+        ? currentUser.user_metadata.full_name
+        : '';
 
-    loadAllUserCloudData(user.id, user.email ?? '', fullName)
+    loadAllUserCloudData(userId, currentUser?.email ?? '', fullName)
       .then((loaded) => {
         if (cancelled) return;
         setProfile(loaded.profile);
@@ -192,7 +209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   const updateSettings = useCallback(
     (partial: Partial<AppSettings>) => {

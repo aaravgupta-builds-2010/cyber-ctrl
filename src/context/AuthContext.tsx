@@ -61,7 +61,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted || manualAuthInFlightRef.current) return;
-      setSession(nextSession ?? null);
+      setSession((prev) => {
+        if (
+          prev?.user?.id === nextSession?.user?.id &&
+          prev?.access_token === nextSession?.access_token
+        ) {
+          return prev;
+        }
+        return nextSession ?? null;
+      });
     });
 
     return () => {
