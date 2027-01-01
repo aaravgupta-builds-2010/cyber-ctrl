@@ -9,23 +9,28 @@ import React, {
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import { clearAllKeksFromDevice, clearKekFromDevice } from '../utils/safeWordCrypto';
-import { clearLocalUserDataKeys } from '../utils/storage';
+import { clearLocalUserDataKeys, clearTransientUiStorage } from '../utils/storage';
 import { deriveAndCacheUserKek } from '../utils/supabaseData';
 
-const NAV_STATE_SESSION_KEY = 'cyber_ctrl_nav_state';
-
 function clearSessionNavState(): void {
+  clearTransientUiStorage();
   try {
-    window.sessionStorage.removeItem(NAV_STATE_SESSION_KEY);
-    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-      const key = window.sessionStorage.key(i);
-      if (key && key.startsWith('cyber_ctrl_check_draft_')) {
-        window.sessionStorage.removeItem(key);
-      }
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#tab=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   } catch {
-    // Ignore storage errors in restricted environments
+    // Ignore history errors in restricted environments
   }
+}
+
+function isSameAuthIdentity(prev: Session | null, next: Session | null): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.user.id === next.user.id &&
+    (prev.user.email ?? '') === (next.user.email ?? '') &&
+    (prev.user.user_metadata?.full_name ?? '') === (next.user.user_metadata?.full_name ?? '')
+  );
 }
 
 export interface SignUpResult {
@@ -67,7 +72,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .getSession()
       .then(({ data }) => {
         if (!mounted) return;
-        setSession(data.session ?? null);
+        const next = data.session ?? null;
+        setSession((prev) => (isSameAuthIdentity(prev, next) ? prev : next));
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -75,13 +81,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted || manualAuthInFlightRef.current) return;
+      if (event === 'SIGNED_OUT') {
+        setSession(null);
+        return;
+      }
       setSession((prev) => {
-        if (
-          prev?.user?.id === nextSession?.user?.id &&
-          prev?.access_token === nextSession?.access_token
-        ) {
+        if (isSameAuthIdentity(prev, nextSession ?? null)) {
           return prev;
         }
         return nextSession ?? null;

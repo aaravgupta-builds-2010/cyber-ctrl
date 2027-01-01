@@ -18,6 +18,7 @@ import type {
   LinkUpiAnalysis,
 } from '../types/cyber';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../i18n';
 import {
   evaluateDeterministicRisk,
@@ -54,21 +55,26 @@ function getCheckDraftKey(userId: string | undefined): string {
 }
 
 function readCheckSessionDraft(key: string): CheckSessionDraft {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return {};
-    return JSON.parse(raw) as CheckSessionDraft;
-  } catch {
-    return {};
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(key);
+      if (!raw) continue;
+      return JSON.parse(raw) as CheckSessionDraft;
+    } catch {
+      // Ignore storage errors
+    }
   }
+  return {};
 }
 
 function writeCheckSessionDraft(key: string, partial: Partial<CheckSessionDraft>): void {
-  try {
-    const current = readCheckSessionDraft(key);
-    window.sessionStorage.setItem(key, JSON.stringify({ ...current, ...partial }));
-  } catch {
-    // Ignore sessionStorage quota or private-mode errors
+  const serialized = JSON.stringify({ ...readCheckSessionDraft(key), ...partial });
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.setItem(key, serialized);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
   }
 }
 
@@ -90,6 +96,7 @@ function encodeImageForSessionDraft(img: HTMLImageElement): string | undefined {
 }
 
 export const CheckPage: React.FC = () => {
+  const { user } = useAuth();
   const {
     checkSubTab,
     setCheckSubTab,
@@ -97,11 +104,10 @@ export const CheckPage: React.FC = () => {
     setPrefillCheckMessage,
     safeWord,
     recordRiskCheck,
-    profile,
   } = useApp();
   const { t, language } = useTranslation();
 
-  const draftKey = getCheckDraftKey(profile?.id);
+  const draftKey = getCheckDraftKey(user?.id);
   const initialDraftRef = useRef<CheckSessionDraft | null>(null);
   if (initialDraftRef.current === null) {
     initialDraftRef.current = readCheckSessionDraft(draftKey);
@@ -275,6 +281,9 @@ export const CheckPage: React.FC = () => {
         screenshotDataUrl: encoded,
         redactBoxes: [],
       });
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
       URL.revokeObjectURL(url);
     };
     img.src = url;

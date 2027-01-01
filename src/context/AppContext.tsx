@@ -25,6 +25,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_STATS,
   clearLocalUserDataKeys,
+  clearTransientUiStorage,
   deleteAllAppData,
   loadSettings,
   saveSettings,
@@ -102,41 +103,86 @@ interface SavedSessionNavState {
   moreSubView: MoreSubView;
 }
 
-function loadSessionNavState(expectedUserId: string): SavedSessionNavState | null {
+function parseHashNavState(): Partial<SavedSessionNavState> | null {
   try {
-    const raw = window.sessionStorage.getItem(NAV_STATE_SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedSessionNavState>;
-    if (parsed.userId !== expectedUserId) return null;
-    if (
-      !parsed.activeTab ||
-      !VALID_MAIN_TABS.includes(parsed.activeTab) ||
-      !parsed.checkSubTab ||
-      !VALID_CHECK_SUB_TABS.includes(parsed.checkSubTab) ||
-      !parsed.moreSubView ||
-      !VALID_MORE_SUB_VIEWS.includes(parsed.moreSubView)
-    ) {
-      return null;
-    }
-    return parsed as SavedSessionNavState;
+    const hash = window.location.hash;
+    if (!hash.startsWith('#tab=')) return null;
+    const params = new URLSearchParams(hash.slice(1));
+    const tab = params.get('tab') as MainTab | null;
+    const sub = params.get('sub') as CheckSubTab | null;
+    const more = params.get('more') as MoreSubView | null;
+    if (!tab || !VALID_MAIN_TABS.includes(tab)) return null;
+    return {
+      activeTab: tab,
+      checkSubTab: sub && VALID_CHECK_SUB_TABS.includes(sub) ? sub : 'message',
+      moreSubView: more && VALID_MORE_SUB_VIEWS.includes(more) ? more : 'menu',
+    };
   } catch {
     return null;
   }
 }
 
+function loadSessionNavState(expectedUserId: string): SavedSessionNavState | null {
+  const fromHash = parseHashNavState();
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(NAV_STATE_SESSION_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<SavedSessionNavState>;
+      if (parsed.userId !== expectedUserId) continue;
+      if (
+        !parsed.activeTab ||
+        !VALID_MAIN_TABS.includes(parsed.activeTab) ||
+        !parsed.checkSubTab ||
+        !VALID_CHECK_SUB_TABS.includes(parsed.checkSubTab) ||
+        !parsed.moreSubView ||
+        !VALID_MORE_SUB_VIEWS.includes(parsed.moreSubView)
+      ) {
+        continue;
+      }
+      return {
+        userId: expectedUserId,
+        activeTab: fromHash?.activeTab ?? parsed.activeTab,
+        checkSubTab: fromHash?.checkSubTab ?? parsed.checkSubTab,
+        moreSubView: fromHash?.moreSubView ?? parsed.moreSubView,
+      };
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return null;
+}
+
 function saveSessionNavState(state: SavedSessionNavState): void {
+  const serialized = JSON.stringify(state);
   try {
-    window.sessionStorage.setItem(NAV_STATE_SESSION_KEY, JSON.stringify(state));
+    window.sessionStorage.setItem(NAV_STATE_SESSION_KEY, serialized);
   } catch {
     // Ignore storage quota/private-mode errors
+  }
+  try {
+    window.localStorage.setItem(NAV_STATE_SESSION_KEY, serialized);
+  } catch {
+    // Ignore storage quota/private-mode errors
+  }
+  try {
+    const nextHash = `#tab=${state.activeTab}&sub=${state.checkSubTab}&more=${state.moreSubView}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+  } catch {
+    // Ignore history errors in restricted environments
   }
 }
 
 function clearSessionNavState(): void {
+  clearTransientUiStorage();
   try {
-    window.sessionStorage.removeItem(NAV_STATE_SESSION_KEY);
+    if (window.location.hash.startsWith('#tab=')) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
   } catch {
-    // Ignore storage errors
+    // Ignore history errors
   }
 }
 

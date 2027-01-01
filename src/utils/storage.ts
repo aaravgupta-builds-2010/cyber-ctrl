@@ -161,12 +161,31 @@ export function clearLocalUserDataKeys(): void {
   }
 }
 
+export function clearTransientUiStorage(): void {
+  try {
+    window.localStorage.removeItem('cyber_ctrl_nav_state');
+    window.sessionStorage.removeItem('cyber_ctrl_nav_state');
+    for (const store of [window.localStorage, window.sessionStorage]) {
+      if (!store || typeof store.key !== 'function') continue;
+      for (let i = store.length - 1; i >= 0; i--) {
+        const key = store.key(i);
+        if (key && key.startsWith('cyber_ctrl_check_draft_')) {
+          store.removeItem(key);
+        }
+      }
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
 /**
  * Deletes all Cyber CTRL persistent records from localStorage/sessionStorage.
  */
 export async function deleteAllAppData(): Promise<void> {
   try {
     clearLocalUserDataKeys();
+    clearTransientUiStorage();
     window.sessionStorage.clear();
     if ('caches' in window) {
       const cacheNames = await window.caches.keys();

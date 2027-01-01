@@ -5,6 +5,7 @@ import {
 } from '../src/utils/whatsapp';
 import {
   STORAGE_KEYS,
+  clearTransientUiStorage,
   deleteAllAppData,
   loadContacts,
   loadSafeWord,
@@ -14,18 +15,25 @@ import {
 import { DRILL_SCENARIOS } from '../src/data/drillScenarios';
 import { AWARENESS_CARDS } from '../src/data/awarenessCards';
 
-// Minimal localStorage/sessionStorage polyfill for Node test environment
-function installMockWebStorage() {
+function createMockStorage() {
   const store = new Map<string, string>();
-  const mockStorage = {
+  return {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => store.set(k, v),
     removeItem: (k: string) => store.delete(k),
     clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    get length() {
+      return store.size;
+    },
   };
+}
+
+// Minimal localStorage/sessionStorage polyfill for Node test environment
+function installMockWebStorage() {
   (globalThis as unknown as { window: Record<string, unknown> }).window = {
-    localStorage: mockStorage,
-    sessionStorage: { clear: () => {} },
+    localStorage: createMockStorage(),
+    sessionStorage: createMockStorage(),
   };
 }
 
@@ -68,5 +76,21 @@ describe('Family Contacts, Safe Word Isolation, Drills, and Delete My Data', () 
   it('includes all 8 Scam Drill scenarios and offline Awareness Cards', () => {
     expect(DRILL_SCENARIOS.length).toBe(8);
     expect(AWARENESS_CARDS.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('clearTransientUiStorage removes route state and check drafts from both localStorage and sessionStorage', () => {
+    window.localStorage.setItem('cyber_ctrl_nav_state', '{"activeTab":"check"}');
+    window.sessionStorage.setItem('cyber_ctrl_nav_state', '{"activeTab":"check"}');
+    window.localStorage.setItem('cyber_ctrl_check_draft_user1', '{"messageText":"test"}');
+    window.sessionStorage.setItem('cyber_ctrl_check_draft_user1', '{"messageText":"test"}');
+    window.localStorage.setItem('cyber_ctrl_supabase_auth', '{"keep":true}');
+
+    clearTransientUiStorage();
+
+    expect(window.localStorage.getItem('cyber_ctrl_nav_state')).toBeNull();
+    expect(window.sessionStorage.getItem('cyber_ctrl_nav_state')).toBeNull();
+    expect(window.localStorage.getItem('cyber_ctrl_check_draft_user1')).toBeNull();
+    expect(window.sessionStorage.getItem('cyber_ctrl_check_draft_user1')).toBeNull();
+    expect(window.localStorage.getItem('cyber_ctrl_supabase_auth')).toBe('{"keep":true}');
   });
 });
