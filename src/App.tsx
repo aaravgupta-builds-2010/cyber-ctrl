@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
@@ -37,18 +37,28 @@ const CyberLoadingScreen: React.FC<{ label?: string }> = ({ label }) => {
 
 const CyberCtrlShell: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
-  const { activeTab, settings, cloudLoading, cloudError } = useApp();
+  const { activeTab, settings, cloudError } = useApp();
+  const [showAuthSpinner, setShowAuthSpinner] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading) {
+      setShowAuthSpinner(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowAuthSpinner(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [authLoading]);
 
   if (authLoading) {
-    return <CyberLoadingScreen />;
+    return showAuthSpinner ? (
+      <CyberLoadingScreen />
+    ) : (
+      <div className="min-h-screen cyber-grid-bg" />
+    );
   }
 
   if (!user) {
     return <AuthPage />;
-  }
-
-  if (cloudLoading) {
-    return <CyberLoadingScreen />;
   }
 
   const renderPage = () => {

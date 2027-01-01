@@ -9,8 +9,10 @@ import {
   deleteAllAppData,
   loadContacts,
   loadSafeWord,
+  readTransientDraft,
   saveContacts,
   saveSafeWord,
+  writeTransientDraft,
 } from '../src/utils/storage';
 import { DRILL_SCENARIOS } from '../src/data/drillScenarios';
 import { AWARENESS_CARDS } from '../src/data/awarenessCards';
@@ -78,12 +80,17 @@ describe('Family Contacts, Safe Word Isolation, Drills, and Delete My Data', () 
     expect(AWARENESS_CARDS.length).toBeGreaterThanOrEqual(5);
   });
 
-  it('clearTransientUiStorage removes route state and check drafts from both localStorage and sessionStorage', () => {
+  it('clearTransientUiStorage removes route state and all transient drafts from both localStorage and sessionStorage', () => {
     window.localStorage.setItem('cyber_ctrl_nav_state', '{"activeTab":"check"}');
     window.sessionStorage.setItem('cyber_ctrl_nav_state', '{"activeTab":"check"}');
-    window.localStorage.setItem('cyber_ctrl_check_draft_user1', '{"messageText":"test"}');
-    window.sessionStorage.setItem('cyber_ctrl_check_draft_user1', '{"messageText":"test"}');
+    writeTransientDraft('cyber_ctrl_check_draft_user1', { messageText: 'test', linkInput: 'upi://pay' });
+    writeTransientDraft('cyber_ctrl_home_draft_user1', { showPasteFallback: true, fallbackText: 'hello' });
+    writeTransientDraft('cyber_ctrl_more_draft_user1', { selectedScenarioIdx: 3 });
     window.localStorage.setItem('cyber_ctrl_supabase_auth', '{"keep":true}');
+
+    expect(
+      readTransientDraft<{ messageText?: string; linkInput?: string }>('cyber_ctrl_check_draft_user1', {}),
+    ).toEqual({ messageText: 'test', linkInput: 'upi://pay' });
 
     clearTransientUiStorage();
 
@@ -91,6 +98,10 @@ describe('Family Contacts, Safe Word Isolation, Drills, and Delete My Data', () 
     expect(window.sessionStorage.getItem('cyber_ctrl_nav_state')).toBeNull();
     expect(window.localStorage.getItem('cyber_ctrl_check_draft_user1')).toBeNull();
     expect(window.sessionStorage.getItem('cyber_ctrl_check_draft_user1')).toBeNull();
+    expect(window.localStorage.getItem('cyber_ctrl_home_draft_user1')).toBeNull();
+    expect(window.sessionStorage.getItem('cyber_ctrl_home_draft_user1')).toBeNull();
+    expect(window.localStorage.getItem('cyber_ctrl_more_draft_user1')).toBeNull();
+    expect(window.sessionStorage.getItem('cyber_ctrl_more_draft_user1')).toBeNull();
     expect(window.localStorage.getItem('cyber_ctrl_supabase_auth')).toBe('{"keep":true}');
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   MessageSquareWarning,
@@ -13,13 +13,22 @@ import {
 } from 'lucide-react';
 import type { CombinedAssessment } from '../types/cyber';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../i18n';
 import { evaluateDeterministicRisk, maskSensitiveInfo } from '../utils/riskEngine';
+import { readTransientDraft, writeTransientDraft } from '../utils/storage';
 import { HackerSilhouetteWatermark } from '../components/BrandLogo';
 import { RiskResultCard } from '../components/RiskResultCard';
 import { AWARENESS_CARDS } from '../data/awarenessCards';
 
+interface HomeSessionDraft {
+  clipboardResult?: CombinedAssessment | null;
+  showPasteFallback?: boolean;
+  fallbackText?: string;
+}
+
 export const HomePage: React.FC = () => {
+  const { user } = useAuth();
   const {
     setActiveTab,
     setCheckSubTab,
@@ -31,10 +40,30 @@ export const HomePage: React.FC = () => {
   } = useApp();
   const { t, language } = useTranslation();
 
-  const [clipboardResult, setClipboardResult] = useState<CombinedAssessment | null>(null);
-  const [showPasteFallback, setShowPasteFallback] = useState(false);
-  const [fallbackText, setFallbackText] = useState('');
+  const homeDraftKey = `cyber_ctrl_home_draft_${user?.id || 'active'}`;
+  const initialDraftRef = useRef<HomeSessionDraft | null>(null);
+  if (initialDraftRef.current === null) {
+    initialDraftRef.current = readTransientDraft<HomeSessionDraft>(homeDraftKey, {});
+  }
+
+  const [clipboardResult, setClipboardResult] = useState<CombinedAssessment | null>(
+    () => initialDraftRef.current?.clipboardResult ?? null,
+  );
+  const [showPasteFallback, setShowPasteFallback] = useState(
+    () => initialDraftRef.current?.showPasteFallback ?? false,
+  );
+  const [fallbackText, setFallbackText] = useState(
+    () => initialDraftRef.current?.fallbackText ?? '',
+  );
   const [clipboardNote, setClipboardNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    writeTransientDraft<HomeSessionDraft>(homeDraftKey, {
+      clipboardResult,
+      showPasteFallback,
+      fallbackText,
+    });
+  }, [homeDraftKey, clipboardResult, showPasteFallback, fallbackText]);
 
   const runClipboardCheck = (text: string) => {
     const emptyQuestions = {

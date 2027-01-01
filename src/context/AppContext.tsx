@@ -150,6 +150,14 @@ function loadSessionNavState(expectedUserId: string): SavedSessionNavState | nul
       // Ignore storage errors
     }
   }
+  if (fromHash?.activeTab) {
+    return {
+      userId: expectedUserId,
+      activeTab: fromHash.activeTab,
+      checkSubTab: fromHash.checkSubTab ?? 'message',
+      moreSubView: fromHash.moreSubView ?? 'menu',
+    };
+  }
   return null;
 }
 
@@ -191,9 +199,16 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading: authLoading } = useAuth();
 
-  const [activeTab, setActiveTabState] = useState<MainTab>('home');
-  const [checkSubTab, setCheckSubTabState] = useState<CheckSubTab>('message');
-  const [moreSubView, setMoreSubViewState] = useState<MoreSubView>('menu');
+  const initialHashNav = parseHashNavState();
+  const [activeTab, setActiveTabState] = useState<MainTab>(
+    () => initialHashNav?.activeTab ?? 'home',
+  );
+  const [checkSubTab, setCheckSubTabState] = useState<CheckSubTab>(
+    () => initialHashNav?.checkSubTab ?? 'message',
+  );
+  const [moreSubView, setMoreSubViewState] = useState<MoreSubView>(
+    () => initialHashNav?.moreSubView ?? 'menu',
+  );
   const [prefillCheckMessage, setPrefillCheckMessage] = useState('');
   const [panicOpen, setPanicOpen] = useState(false);
   const [panicInitialPaidMode, setPanicInitialPaidMode] = useState(false);
@@ -216,6 +231,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const drillRef = useRef(drillProgress);
   const complaintRef = useRef(complaintDraft);
   const statsRef = useRef(stats);
+  const settingsDirtyRef = useRef(false);
+  const drillDirtyRef = useRef(false);
+  const complaintDirtyRef = useRef(false);
+  const statsDirtyRef = useRef(false);
   const userRef = useRef(user);
   const hydratedUserIdRef = useRef<string | null>(null);
   const navRef = useRef({ activeTab, checkSubTab, moreSubView });
@@ -288,8 +307,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let cancelled = false;
 
     if (!userId) {
+      if (hydratedUserIdRef.current !== null) {
+        clearSessionNavState();
+      }
       hydratedUserIdRef.current = null;
-      clearSessionNavState();
+      settingsDirtyRef.current = false;
+      drillDirtyRef.current = false;
+      complaintDirtyRef.current = false;
+      statsDirtyRef.current = false;
       setCloudLoading(false);
       setCloudError(null);
       setProfile(null);
@@ -326,11 +351,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveTabState(restoredNav.activeTab);
       setCheckSubTabState(restoredNav.checkSubTab);
       setMoreSubViewState(restoredNav.moreSubView);
+      saveSessionNavState(restoredNav);
     } else {
+      const defaultNav: SavedSessionNavState = {
+        userId,
+        activeTab: 'home',
+        checkSubTab: 'message',
+        moreSubView: 'menu',
+      };
       navRef.current = { activeTab: 'home', checkSubTab: 'message', moreSubView: 'menu' };
       setActiveTabState('home');
       setCheckSubTabState('message');
       setMoreSubViewState('menu');
+      saveSessionNavState(defaultNav);
     }
     setCloudLoading(true);
     setCloudError(null);
@@ -345,15 +378,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .then((loaded) => {
         if (cancelled) return;
         setProfile(loaded.profile);
-        setSettings(loaded.settings);
+        if (!settingsDirtyRef.current) setSettings(loaded.settings);
         setContacts(loaded.contacts);
         setSafeWordState(loaded.safeWord);
         setSafeWordLocked(loaded.safeWordLocked);
         setLockedSafeWordQuestion(loaded.lockedSafeWordQuestion);
         setEncryptedSafeWordRow(loaded.encryptedSafeWordRow);
-        setDrillProgress(loaded.drillProgress);
-        setComplaintDraft(loaded.complaintDraft);
-        setStats(loaded.stats);
+        if (!drillDirtyRef.current) setDrillProgress(loaded.drillProgress);
+        if (!complaintDirtyRef.current) setComplaintDraft(loaded.complaintDraft);
+        if (!statsDirtyRef.current) setStats(loaded.stats);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -372,6 +405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSettings = useCallback(
     (partial: Partial<AppSettings>) => {
+      settingsDirtyRef.current = true;
       const next = { ...settingsRef.current, ...partial };
       settingsRef.current = next;
       setSettings(next);
@@ -516,6 +550,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       };
 
+      drillDirtyRef.current = true;
       drillRef.current = next;
       setDrillProgress(next);
 
@@ -530,6 +565,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateComplaintDraft = useCallback(
     (partial: Partial<ComplaintDraft>) => {
+      complaintDirtyRef.current = true;
       const next: ComplaintDraft = {
         ...complaintRef.current,
         ...partial,
@@ -549,6 +585,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const appendCallTranscriptToComplaint = useCallback(
     (transcript: string) => {
+      complaintDirtyRef.current = true;
       const prev = complaintRef.current;
       const notePrefix = prev.evidenceNotes ? `${prev.evidenceNotes}\n\n` : '';
       const next: ComplaintDraft = {
@@ -570,6 +607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordRiskCheck = useCallback(
     (riskLevel: RiskLevel) => {
+      statsDirtyRef.current = true;
       const current = statsRef.current;
       const next: ProtectionStats = {
         totalChecks: current.totalChecks + 1,

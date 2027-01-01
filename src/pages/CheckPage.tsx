@@ -34,6 +34,7 @@ import {
 import { VoiceInputBar } from '../components/VoiceInputBar';
 import { RiskResultCard } from '../components/RiskResultCard';
 import { ConsentModal } from '../components/ConsentModal';
+import { readTransientDraft, writeTransientDraft } from '../utils/storage';
 
 interface RedactBox {
   x: number;
@@ -44,38 +45,20 @@ interface RedactBox {
 
 interface CheckSessionDraft {
   messageText?: string;
+  questions?: FiveQuestionsState;
+  msgAssessment?: CombinedAssessment | null;
   linkInput?: string;
+  linkResult?: LinkUpiAnalysis | null;
   qrManualText?: string;
+  qrDecoded?: DecodedQrUpi | null;
   screenshotDataUrl?: string;
   redactBoxes?: RedactBox[];
+  cropBox?: RedactBox | null;
+  imageAssessment?: CombinedAssessment | null;
 }
 
 function getCheckDraftKey(userId: string | undefined): string {
   return `cyber_ctrl_check_draft_${userId || 'active'}`;
-}
-
-function readCheckSessionDraft(key: string): CheckSessionDraft {
-  for (const store of [window.sessionStorage, window.localStorage]) {
-    try {
-      const raw = store.getItem(key);
-      if (!raw) continue;
-      return JSON.parse(raw) as CheckSessionDraft;
-    } catch {
-      // Ignore storage errors
-    }
-  }
-  return {};
-}
-
-function writeCheckSessionDraft(key: string, partial: Partial<CheckSessionDraft>): void {
-  const serialized = JSON.stringify({ ...readCheckSessionDraft(key), ...partial });
-  for (const store of [window.sessionStorage, window.localStorage]) {
-    try {
-      store.setItem(key, serialized);
-    } catch {
-      // Ignore storage quota or private-mode errors
-    }
-  }
 }
 
 function encodeImageForSessionDraft(img: HTMLImageElement): string | undefined {
@@ -110,21 +93,26 @@ export const CheckPage: React.FC = () => {
   const draftKey = getCheckDraftKey(user?.id);
   const initialDraftRef = useRef<CheckSessionDraft | null>(null);
   if (initialDraftRef.current === null) {
-    initialDraftRef.current = readCheckSessionDraft(draftKey);
+    initialDraftRef.current = readTransientDraft<CheckSessionDraft>(draftKey, {});
   }
 
   // --- Sub-tab 1: Message & 5 Quick Questions ---
   const [messageText, setMessageText] = useState(
     prefillCheckMessage || initialDraftRef.current.messageText || '',
   );
-  const [questions, setQuestions] = useState<FiveQuestionsState>({
-    unexpectedContact: false,
-    urgencyOrFear: false,
-    askedForSecrecy: false,
-    claimedAuthority: false,
-    askedMoneyOrSensitive: false,
-  });
-  const [msgAssessment, setMsgAssessment] = useState<CombinedAssessment | null>(null);
+  const [questions, setQuestions] = useState<FiveQuestionsState>(
+    () =>
+      initialDraftRef.current?.questions ?? {
+        unexpectedContact: false,
+        urgencyOrFear: false,
+        askedForSecrecy: false,
+        claimedAuthority: false,
+        askedMoneyOrSensitive: false,
+      },
+  );
+  const [msgAssessment, setMsgAssessment] = useState<CombinedAssessment | null>(
+    () => initialDraftRef.current?.msgAssessment ?? null,
+  );
   const [geminiLoading, setGeminiLoading] = useState(false);
   const [textConsentOpen, setTextConsentOpen] = useState(false);
 
@@ -176,14 +164,20 @@ export const CheckPage: React.FC = () => {
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
   const [cropToolActive, setCropToolActive] = useState(false);
-  const [cropBox, setCropBox] = useState<RedactBox | null>(null);
+  const [cropBox, setCropBox] = useState<RedactBox | null>(
+    () => initialDraftRef.current?.cropBox ?? null,
+  );
   const [imageConsentOpen, setImageConsentOpen] = useState(false);
-  const [imageAssessment, setImageAssessment] = useState<CombinedAssessment | null>(null);
+  const [imageAssessment, setImageAssessment] = useState<CombinedAssessment | null>(
+    () => initialDraftRef.current?.imageAssessment ?? null,
+  );
   const [imageAiLoading, setImageAiLoading] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // QR states
-  const [qrDecoded, setQrDecoded] = useState<DecodedQrUpi | null>(null);
+  const [qrDecoded, setQrDecoded] = useState<DecodedQrUpi | null>(
+    () => initialDraftRef.current?.qrDecoded ?? null,
+  );
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrManualText, setQrManualText] = useState(
     () => initialDraftRef.current?.qrManualText ?? '',
@@ -277,9 +271,11 @@ export const CheckPage: React.FC = () => {
       setCropToolActive(false);
       setImageAssessment(null);
       const encoded = encodeImageForSessionDraft(img);
-      writeCheckSessionDraft(draftKey, {
+      writeTransientDraft<CheckSessionDraft>(draftKey, {
         screenshotDataUrl: encoded,
         redactBoxes: [],
+        cropBox: null,
+        imageAssessment: null,
       });
       URL.revokeObjectURL(url);
     };
@@ -314,9 +310,10 @@ export const CheckPage: React.FC = () => {
       setCropBox(null);
       setCropToolActive(false);
       const encoded = encodeImageForSessionDraft(croppedImg);
-      writeCheckSessionDraft(draftKey, {
+      writeTransientDraft<CheckSessionDraft>(draftKey, {
         screenshotDataUrl: encoded,
         redactBoxes: [],
+        cropBox: null,
       });
     };
     croppedImg.src = outCanvas.toDataURL('image/png');
@@ -446,16 +443,36 @@ export const CheckPage: React.FC = () => {
 
   // --- Sub-tab 3: Link & UPI Checker ---
   const [linkInput, setLinkInput] = useState(() => initialDraftRef.current?.linkInput ?? '');
-  const [linkResult, setLinkResult] = useState<LinkUpiAnalysis | null>(null);
+  const [linkResult, setLinkResult] = useState<LinkUpiAnalysis | null>(
+    () => initialDraftRef.current?.linkResult ?? null,
+  );
 
   useEffect(() => {
-    writeCheckSessionDraft(draftKey, {
+    writeTransientDraft<CheckSessionDraft>(draftKey, {
       messageText,
+      questions,
+      msgAssessment,
       linkInput,
+      linkResult,
       qrManualText,
+      qrDecoded,
       redactBoxes,
+      cropBox,
+      imageAssessment,
     });
-  }, [draftKey, messageText, linkInput, qrManualText, redactBoxes]);
+  }, [
+    draftKey,
+    messageText,
+    questions,
+    msgAssessment,
+    linkInput,
+    linkResult,
+    qrManualText,
+    qrDecoded,
+    redactBoxes,
+    cropBox,
+    imageAssessment,
+  ]);
 
   const handleLinkInspect = () => {
     const res = analyzeLinkOrUpi(linkInput, language);
@@ -636,9 +653,10 @@ export const CheckPage: React.FC = () => {
                     onClick={() => {
                       if (originalImage) {
                         setLoadedImage(originalImage);
-                        writeCheckSessionDraft(draftKey, {
+                        writeTransientDraft<CheckSessionDraft>(draftKey, {
                           screenshotDataUrl: encodeImageForSessionDraft(originalImage),
                           redactBoxes: [],
+                          cropBox: null,
                         });
                       }
                       setRedactBoxes([]);

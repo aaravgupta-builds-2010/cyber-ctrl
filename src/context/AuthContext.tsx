@@ -74,6 +74,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!mounted) return;
         const next = data.session ?? null;
         setSession((prev) => (isSameAuthIdentity(prev, next) ? prev : next));
+        // Detach Supabase's visibilitychange listener so switching tabs or returning from file pickers never triggers auth re-sync
+        if (typeof supabase.auth.startAutoRefresh === 'function') {
+          void supabase.auth.startAutoRefresh();
+        }
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -87,11 +91,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(null);
         return;
       }
+      if (!nextSession) {
+        return;
+      }
       setSession((prev) => {
-        if (isSameAuthIdentity(prev, nextSession ?? null)) {
+        if (isSameAuthIdentity(prev, nextSession)) {
           return prev;
         }
-        return nextSession ?? null;
+        return nextSession;
       });
     });
 

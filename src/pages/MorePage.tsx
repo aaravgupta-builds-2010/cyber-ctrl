@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Gamepad2,
   FileText,
@@ -39,6 +39,14 @@ import {
 } from '../utils/aiAnalysisClient';
 import { ConsentModal } from '../components/ConsentModal';
 import { RiskResultCard } from '../components/RiskResultCard';
+import { readTransientDraft, writeTransientDraft } from '../utils/storage';
+
+interface MoreSessionDraft {
+  selectedScenarioIdx?: number;
+  newTime?: string;
+  newEvent?: string;
+  complaintAssessment?: CombinedAssessment | null;
+}
 
 export const MorePage: React.FC = () => {
   const {
@@ -58,17 +66,37 @@ export const MorePage: React.FC = () => {
   const { user, signOut, signingOut } = useAuth();
   const { t, language } = useTranslation();
 
+  const moreDraftKey = `cyber_ctrl_more_draft_${user?.id || 'active'}`;
+  const initialMoreDraftRef = useRef<MoreSessionDraft | null>(null);
+  if (initialMoreDraftRef.current === null) {
+    initialMoreDraftRef.current = readTransientDraft<MoreSessionDraft>(moreDraftKey, {});
+  }
+
   // Drill local selection state
-  const [selectedScenarioIdx, setSelectedScenarioIdx] = useState(0);
+  const [selectedScenarioIdx, setSelectedScenarioIdx] = useState(() => {
+    const idx = initialMoreDraftRef.current?.selectedScenarioIdx ?? 0;
+    return idx >= 0 && idx < DRILL_SCENARIOS.length ? idx : 0;
+  });
 
   // Complaint Kit timeline & analysis state
-  const [newTime, setNewTime] = useState('');
-  const [newEvent, setNewEvent] = useState('');
+  const [newTime, setNewTime] = useState(() => initialMoreDraftRef.current?.newTime ?? '');
+  const [newEvent, setNewEvent] = useState(() => initialMoreDraftRef.current?.newEvent ?? '');
   const [copiedDraft, setCopiedDraft] = useState(false);
-  const [complaintAssessment, setComplaintAssessment] = useState<CombinedAssessment | null>(null);
+  const [complaintAssessment, setComplaintAssessment] = useState<CombinedAssessment | null>(
+    () => initialMoreDraftRef.current?.complaintAssessment ?? null,
+  );
   const [complaintAiLoading, setComplaintAiLoading] = useState(false);
   const [complaintConsentOpen, setComplaintConsentOpen] = useState(false);
   const [complaintAnalyzeNotice, setComplaintAnalyzeNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    writeTransientDraft<MoreSessionDraft>(moreDraftKey, {
+      selectedScenarioIdx,
+      newTime,
+      newEvent,
+      complaintAssessment,
+    });
+  }, [moreDraftKey, selectedScenarioIdx, newTime, newEvent, complaintAssessment]);
 
   // Privacy deletion confirmation state
   const [dataDeletedBanner, setDataDeletedBanner] = useState(false);

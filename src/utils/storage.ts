@@ -161,6 +161,37 @@ export function clearLocalUserDataKeys(): void {
   }
 }
 
+const TRANSIENT_DRAFT_PREFIXES = [
+  'cyber_ctrl_check_draft_',
+  'cyber_ctrl_home_draft_',
+  'cyber_ctrl_more_draft_',
+] as const;
+
+export function readTransientDraft<T>(key: string, fallback: T): T {
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(key);
+      if (!raw) continue;
+      return JSON.parse(raw) as T;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return fallback;
+}
+
+export function writeTransientDraft<T extends object>(key: string, partial: Partial<T>): void {
+  const current = readTransientDraft<Partial<T>>(key, {});
+  const serialized = JSON.stringify({ ...current, ...partial });
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.setItem(key, serialized);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+}
+
 export function clearTransientUiStorage(): void {
   try {
     window.localStorage.removeItem('cyber_ctrl_nav_state');
@@ -169,7 +200,7 @@ export function clearTransientUiStorage(): void {
       if (!store || typeof store.key !== 'function') continue;
       for (let i = store.length - 1; i >= 0; i--) {
         const key = store.key(i);
-        if (key && key.startsWith('cyber_ctrl_check_draft_')) {
+        if (key && TRANSIENT_DRAFT_PREFIXES.some((prefix) => key.startsWith(prefix))) {
           store.removeItem(key);
         }
       }
